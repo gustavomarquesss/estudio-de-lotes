@@ -2,15 +2,14 @@
 
 Programa de computador (Windows e Mac) para trocar a pessoa de vídeos em lote por uma modelo sua, usando a [Higgsfield](https://higgsfield.ai) (modelo WAN 3.0) pelo CLI oficial. Você cadastra as modelos (foto, descrição, se tem tatuagem), arrasta os vídeos, confere tudo no **Verificar lote** e gera.
 
-Não usa Claude, ChatGPT nem outra IA de chat para funcionar. Quem gera os vídeos é a Higgsfield, com os créditos da sua conta. Existe uma análise por IA opcional (veja abaixo), desativada por padrão.
+Não usa Claude, ChatGPT nem outra IA, e não precisa de chave de API. Quem gera os vídeos é a Higgsfield, com os créditos da sua conta.
 
 ## O que tem
 
 - **Modelos:** foto ou prancha, descrição da aparência, opção "tem tatuagem" (ajusta o prompt sozinha), renomear e excluir.
 - **Gerar lote:** vídeos em fila com várias gerações ao mesmo tempo, corte automático até 14 s, início do trecho, "quem trocar" por vídeo, custo estimado antes de confirmar, retomada do que já foi enviado sem cobrar de novo.
-- **Verificar lote:** confere foto, descrição, ffmpeg, login, saldo, duração, cortes, custo e o prompt final; mostra 4 quadros de cada vídeo e deixa corrigir "Quem trocar" quando há mais de uma pessoa. Não envia nada nem gasta créditos.
+- **Verificar lote:** confere foto, descrição, ffmpeg, login, saldo, duração, cortes, custo e o prompt final; mostra 4 quadros de cada vídeo e deixa preencher "Quem trocar" quando há mais de uma pessoa. Não envia nada nem gasta créditos.
 - **Status do lote:** resumo de todas as modelos, fila e previsão.
-- **Chave de IA (opcional, aba Configurações):** com a chave de API da OpenAI (ChatGPT) ou da Anthropic (Claude), a IA olha os quadros e sugere "Quem trocar" nos vídeos com mais de uma pessoa, e traduz para inglês o "Quem trocar" escrito em português. Os quadros (imagens pequenas, nunca o vídeo inteiro) vão para o serviço escolhido. A chave fica cifrada pelo sistema (Chaveiro do Mac, DPAPI no Windows), fora da pasta do projeto.
 - Tudo que se exclui vai para a pasta `lixeira`, de onde dá para recuperar.
 
 ## Requisitos
@@ -62,7 +61,7 @@ Modelos, vídeos e resultados ficam nas pastas `modelos/`, `videos/` e `saidas/`
 
 ```
 nucleo.mjs          regras do lote (planejar, prompt, fila, custo)
-programa/           o programa (Electron): principal.mjs, preload.cjs, ia.mjs
+programa/           o programa (Electron): principal.mjs, preload.cjs
 interface/          a tela
 prompt-padrao.txt   prompt padrão, editável no programa
 ```

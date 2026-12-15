@@ -149,12 +149,9 @@ export async function planejar(video) {
   const base = parse(video).name;
   const inicioTxt = ler(join(PASTA.videos, base + '.inicio.txt'));
   const alvo = ler(join(PASTA.videos, base + '.txt'));
-  // Se "quem trocar" foi escrito em português e já foi traduzido, o prompt usa a tradução guardada.
-  const trad = json(ler(join(PASTA.videos, base + '.en.json')));
-  const alvoPrompt = trad?.fonte === alvo && trad?.en ? trad.en : alvo;
   const total = await segundos(join(PASTA.videos, video));
   const inicio = Number((inicioTxt || '0').replace(',', '.'));
-  const comum = { total: Number.isFinite(total) ? total : null, inicio: inicio >= 0 ? inicio : 0, alvo, alvoPrompt };
+  const comum = { total: Number.isFinite(total) ? total : null, inicio: inicio >= 0 ? inicio : 0, alvo };
   if (!(inicio >= 0)) return { ...comum, erro: 'o arquivo .inicio.txt precisa ter só um número de segundos' };
   const s = total - inicio;
   if (!(s >= 5)) return { ...comum, erro: `precisa de pelo menos 5 segundos a partir do início (tem ${Number.isFinite(s) ? Math.max(0, s).toFixed(1) : '?'})` };
@@ -176,7 +173,6 @@ export async function amostras(video, plano) {
   return r.ok && existsSync(destino) ? nome : null;
 }
 
-export const gravarTraducao = (video, fonte, en) => gravar(join(PASTA.videos, parse(video).name + '.en.json'), JSON.stringify({ fonte, en }));
 // Palavras e acentos comuns do português; serve só para avisar, não para decidir nada sozinho.
 export function pareceIngles(texto) {
   if (!texto) return true;
@@ -288,7 +284,7 @@ export async function processar(modelo, video, avisar = () => {}) {
       const plano = await planejar(video);
       if (plano.erro) return { resultado: 'falhou', mensagem: plano.erro };
       duracao = plano.duracao;
-      prompt = montarPrompt(modelo, plano.alvoPrompt);
+      prompt = montarPrompt(modelo, plano.alvo);
       origem = plano.corte ? await cortar(modelo, video, plano.inicio) : join(PASTA.videos, video);
     } catch (e) {
       return { resultado: 'falhou', mensagem: e.message };

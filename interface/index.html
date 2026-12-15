@@ -45,7 +45,7 @@
             <thead>
               <tr>
                 <th><input type="checkbox" id="todos" aria-label="Selecionar todos"></th>
-                <th>Vídeo</th><th>Duração</th><th>Início (s)</th><th>Quem trocar (opcional, pode ser em português)</th><th>Status</th><th></th>
+                <th>Vídeo</th><th>Duração</th><th>Início (s)</th><th>Quem trocar (opcional)</th><th>Status</th><th></th>
               </tr>
             </thead>
             <tbody id="linhas"></tbody>
@@ -134,26 +134,6 @@
         <button id="salvar-config" class="botao">Salvar ajustes</button>
       </section>
     </aside>
-    <div class="coluna">
-      <section class="cartao">
-        <h2>Chave de IA (ChatGPT ou Claude) · opcional</h2>
-        <p class="apagado">Com a chave, o programa usa a IA em duas coisas: no <b>Verificar lote</b>, para olhar os 4 quadros de cada vídeo, ver se há mais de uma pessoa e sugerir o "Quem trocar"; e para <b>traduzir para inglês</b> o "Quem trocar" escrito em português. Esses quadros (imagens pequenas, nunca o vídeo inteiro) e o texto são enviados ao serviço escolhido, e a cobrança é da sua conta nele. Vem desativada: sem a chave nada é enviado.</p>
-        <p class="apagado">É a chave de <b>API</b>, que é diferente da assinatura do ChatGPT Plus ou do Claude Pro. Crie em platform.openai.com (OpenAI) ou console.anthropic.com (Claude) e coloque um pouco de saldo lá.</p>
-        <label for="ia-provedor">Serviço</label>
-        <select id="ia-provedor"><option value="">Desativada</option></select>
-        <label for="ia-modelo">Modelo</label>
-        <input id="ia-modelo" type="text" autocomplete="off" spellcheck="false">
-        <label for="ia-chave">Chave de API (KEY)</label>
-        <input id="ia-chave" type="password" autocomplete="off" spellcheck="false">
-        <p id="ia-estado" class="apagado"></p>
-        <div class="barra">
-          <button id="ia-salvar" class="botao">Salvar</button>
-          <button id="ia-testar" class="botao secundario">Salvar e testar</button>
-          <button id="ia-remover" class="botao secundario">Remover chave</button>
-        </div>
-        <p class="apagado">A chave fica cifrada pelo sistema (Chaveiro no Mac), fora da pasta do programa, e nunca volta para esta tela.</p>
-      </section>
-    </div>
   </main>
 
   <dialog id="verificacao" class="largo">

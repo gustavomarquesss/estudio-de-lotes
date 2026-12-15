@@ -234,9 +234,6 @@ let aVerificar = null;
 
 let videosVerificados = [];
 function cartaoDeVideo(i) {
-  const a = i.analise;
-  const notaIa = !a ? [] : [el('p', { className: a.erro ? 'erro-texto' : 'ia-nota', textContent: a.erro ? `IA: não consegui analisar (${a.erro}).`
-    : [a.pessoas >= 2 ? `IA viu ${a.pessoas} pessoas${a.aplicada ? ' e preencheu "Quem trocar" abaixo: confira se é a pessoa certa' : (i.alvo ? '; o seu "Quem trocar" foi mantido' : '')}.` : a.pessoas === 1 ? 'IA viu 1 pessoa.' : 'IA não viu pessoas.', a.observacoes].filter(Boolean).join(' ') })];
   const cab = el('div', { className: 'cab-video' }, el('strong', { textContent: i.video }),
     el('span', { className: 'apagado', textContent: i.vai
       ? [i.duracao ? `${i.duracao}s` : '', i.custo === null ? 'custo ?' : `${i.custo} créditos`, i.corte ? (i.inicio > 0 ? `corte a partir de ${i.inicio}s` : `cortado em ${i.duracao}s (tem ${i.total.toFixed(1)}s)`) : ''].filter(Boolean).join(' · ')
@@ -248,10 +245,9 @@ function cartaoDeVideo(i) {
     await rodarVerificacao(false);
     await atualizar();
   });
-  return el('div', { className: 'video-card' }, cab, ...notaIa,
+  return el('div', { className: 'video-card' }, cab,
     i.amostra ? el('img', { className: 'amostra', src: `midia/amostra?arquivo=${encodeURIComponent(i.amostra)}`, alt: `Quadros de ${i.video}` }) : el('p', { className: 'apagado', textContent: 'Sem quadros para conferir.' }),
     el('label', {}, 'Quem trocar (pode escrever em português; vazio = a pessoa principal)', alvo),
-    ...(i.alvoEn ? [el('p', { className: 'apagado', textContent: `Vai no prompt como: ${i.alvoEn}` })] : []),
     ...(i.prompt ? [el('details', {}, el('summary', { textContent: 'Ver o prompt deste vídeo' }), el('pre', { textContent: i.prompt }))] : []));
 }
 
@@ -260,7 +256,7 @@ async function rodarVerificacao(novo) {
     // Sem seleção, confere todos os vídeos da lista.
     const marcadosAgora = dados.videos.filter((v) => marcados.has(v.nome)).map((v) => v.nome);
     videosVerificados = marcadosAgora.length ? marcadosAgora : dados.videos.map((v) => v.nome);
-    $('verificacao-corpo').replaceChildren(el('p', { className: 'apagado', textContent: 'Conferindo (consulta o saldo e os preços e tira quadros de cada vídeo, pode levar alguns segundos; com a análise por IA ligada, um pouco mais)...' }));
+    $('verificacao-corpo').replaceChildren(el('p', { className: 'apagado', textContent: 'Conferindo (consulta o saldo e os preços e tira quadros de cada vídeo, pode levar alguns segundos)...' }));
     $('verificacao-gerar').disabled = true;
     $('verificacao').showModal();
   }
@@ -279,53 +275,16 @@ async function rodarVerificacao(novo) {
       `Modelo "${m.nome}": ${m.foto ? 'foto ok' : 'sem foto'}${m.descricao ? ', descrição ok' : ', sem descrição'}`,
       `Tatuagem: ${m.tatuagem ? 'marcada (mantém as tatuagens da foto)' : 'não marcada'}${m.promptProprio ? ' · usa prompt próprio' : ' · usa o prompt padrão'}`,
       `Configuração: ${r.config.modeloVideo}, ${r.config.resolucao}, áudio ${r.config.audio ? 'ligado' : 'desligado'}`,
-      r.ia.ativa ? `Análise por IA (${r.ia.provedor}, ${r.ia.modelo}): ${r.ia.analisados} vídeo(s) analisados, ${r.ia.comVarias} com mais de uma pessoa${r.ia.aplicados ? `, ${r.ia.aplicados} com "Quem trocar" preenchido` : ''}`
-        : 'Análise por IA desligada (ative em Configurações para detectar vídeos com mais de uma pessoa)',
       `Higgsfield: ${r.ferramentas.cli ? 'CLI instalado' : 'CLI ausente'} · ffmpeg ${r.ferramentas.ffmpeg && r.ferramentas.ffprobe ? 'ok' : 'ausente'} · saldo ${r.saldo ?? 'indisponível'}`,
     ])),
     secao(`Revisão dos vídeos (${r.itens.length})`,
-      el('p', { className: 'apagado', textContent: 'Confira os quadros de cada vídeo. Se aparecer mais de uma pessoa, escreva em "Quem trocar" qual delas deve ser substituída, por exemplo: o homem de cabelo escuro curto, não a mulher de cabelo azul. Pode escrever em português (a IA, se ligada, traduz). A alteração é salva na hora e vale só para esse vídeo.' }),
+      el('p', { className: 'apagado', textContent: 'Confira os quadros de cada vídeo. Se aparecer mais de uma pessoa, escreva em "Quem trocar" qual delas deve ser substituída, por exemplo: o homem de cabelo escuro curto, não a mulher de cabelo azul. Pode escrever em português, mas o modelo de vídeo entende melhor em inglês. A alteração é salva na hora e vale só para esse vídeo.' }),
       ...r.itens.map(cartaoDeVideo)));
   $('verificacao-gerar').disabled = !r.ok;
   $('verificacao').scrollTop = topo;
 }
 $('verificar').onclick = agir(() => rodarVerificacao(true));
 
-// ---------- análise por IA (configuração) ----------
-let iaDesenhada = false;
-function desenharIa(e) {
-  if (!iaDesenhada) {
-    $('ia-provedor').replaceChildren(el('option', { value: '', textContent: 'Desativada' }), ...e.provedores.map((p) => el('option', { value: p.id, textContent: p.nome })));
-    iaDesenhada = true;
-  }
-  $('ia-provedor').value = e.provedor;
-  $('ia-modelo').value = e.modelo;
-  $('ia-chave').value = '';
-  $('ia-chave').placeholder = e.temChave ? 'Chave salva (cifrada neste computador). Digite para trocar.' : 'Cole a chave de API aqui';
-  $('ia-estado').textContent = !e.provedor ? 'Desativada: nada é enviado.'
-    : !e.temChave ? 'Falta salvar a chave de API.' : `Ativa: ${e.provedores.find((p) => p.id === e.provedor)?.nome}, modelo ${e.modelo}.`;
-  if (!e.cifraDisponivel) $('ia-estado').textContent += ' Atenção: este computador não tem armazenamento seguro, então a chave não poderá ser salva.';
-}
-$('ia-provedor').onchange = () => {
-  // Troca para o modelo sugerido do serviço, a não ser que o usuário tenha escrito outro.
-  chamar('ia-estado', {}).then((e) => {
-    const padroes = e.provedores.map((p) => p.modelo);
-    if (!$('ia-modelo').value || padroes.includes($('ia-modelo').value)) $('ia-modelo').value = e.provedores.find((p) => p.id === $('ia-provedor').value)?.modelo || '';
-  });
-};
-const salvarIa = () => chamar('ia-salvar', { provedor: $('ia-provedor').value, modelo: $('ia-modelo').value, chave: $('ia-chave').value }).then(desenharIa);
-$('ia-salvar').onclick = agir(async () => { await salvarIa(); salvo($('ia-salvar')); });
-$('ia-testar').onclick = agir(async () => {
-  await salvarIa();
-  $('ia-estado').textContent = 'Testando...';
-  try {
-    const r = await chamar('ia-testar', {});
-    $('ia-estado').textContent = `Funcionou: o serviço respondeu "${r.resposta}".`;
-  } catch (e) {
-    $('ia-estado').textContent = `Não funcionou: ${e.message}`;
-  }
-});
-$('ia-remover').onclick = agir(async () => { desenharIa(await chamar('ia-remover-chave', {})); });
 $('verificacao-fechar').onclick = () => $('verificacao').close();
 $('verificacao-gerar').onclick = agir(async () => {
   $('verificacao').close();
@@ -474,7 +433,6 @@ function desenharAjustes() {
   $('simultaneos').value = String(dados.config.simultaneos);
   $('audio').checked = dados.config.audio;
   $('prompt-padrao').value = dados.promptPadrao;
-  chamar('ia-estado', {}).then(desenharIa).catch(falhou);
 }
 function salvo(botao) {
   const texto = botao.textContent;
