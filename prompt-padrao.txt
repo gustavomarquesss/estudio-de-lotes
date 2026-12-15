@@ -1,0 +1,16 @@
+Replace only {{target}} in @vid1 with the person in @img1. Match the original movements, expressions and dialogue timing. Output one continuous photorealistic video.
+
+TEXT REMOVAL
+Remove visible text naturally without adding captions.
+
+SCENE PRESERVATION
+Keep everything else as in @vid1: framing, camera, background, objects, lighting, reflections, cast shadows and other people. Preserve the shadows' shape, position and motion. The replacement wears the same clothing as the source person in @vid1. Do not redesign or restyle the scene.
+
+FACE IDENTITY
+Use the exact face in @img1, even when skin tones match. Never keep or blend the source face. Follow @vid1 only for expression and motion.
+
+REPLACEMENT SKIN
+Keep the replacement person's skin natural and tattoo-free; do not copy the source person's tattoos.
+
+IDENTITY
+Physical appearance of the person in @img1 (never use this to choose clothing): {{identity}}

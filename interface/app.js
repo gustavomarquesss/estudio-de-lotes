@@ -1,0 +1,506 @@
+'use strict';
+const $ = (id) => document.getElementById(id);
+let dados = null;
+let modelo = null;          // modelo do lote
+let editando = null;        // modelo aberta na aba Modelos
+let formAberto = '';        // evita que a atualização apague o que está sendo digitado
+const marcados = new Set();
+const linhas = new Map();   // nome do vídeo -> elementos da linha
+
+// Conversa com o programa (preload.cjs).
+async function chamar(acao, corpo) {
+  const r = await window.estudio.chamar(acao, corpo);
+  if (r.erro) throw new Error(r.erro);
+  return r.dados;
+}
+
+function avisar(texto) {
+  $('aviso').textContent = texto || '';
+  $('aviso').hidden = !texto;
+}
+let erroLocal = '';
+function falhou(e) { erroLocal = e.message; avisar(e.message); }
+const agir = (fn) => async (...a) => {
+  erroLocal = '';
+  try { await fn(...a); } catch (e) { falhou(e); }
+};
+
+function el(tag, props = {}, ...filhos) {
+  const n = Object.assign(document.createElement(tag), props);
+  n.append(...filhos);
+  return n;
+}
+const urlFoto = (nome) => `midia/foto?modelo=${encodeURIComponent(nome)}&v=${versaoFoto}`;
+let versaoFoto = 0;
+
+const STATUS = {
+  novo: ['Novo', ''], fila: ['Na fila', 'indo'], enviado: ['Enviado', 'indo'], concluido: ['Pronto', 'ok'],
+  falhou: ['Falhou', 'ruim'], incerto: ['Sem confirmação', 'ruim'], enviando: ['Enviando', 'indo'],
+  refazendo: ['A refazer', ''], 'aguardando vaga': ['Aguardando vaga', 'indo'],
+};
+
+// ---------- atualização ----------
+let pedido = 0;
+async function atualizar() {
+  const meu = ++pedido;
+  const novo = await chamar('estado', { modelo });
+  if (meu !== pedido) return;
+  dados = novo;
+  modelo = novo.modelo;
+  if (!editando || !novo.modelos.some((m) => m.nome === editando)) editando = modelo;
+  if (!erroLocal) avisar(novo.aviso);
+  const { creditos, erro } = novo.conta;
+  $('conta').textContent = creditos === null ? `Higgsfield: ${erro}` : `Saldo: ${creditos} créditos`;
+  $('conta').className = `conta ${creditos === null && erro !== 'consultando...' ? 'ruim' : ''}`;
+  desenharLote();
+  desenharModelos();
+  desenharAjustes();
+}
+
+function desenharLote() {
+  const sel = $('modelo');
+  const nomes = dados.modelos.map((m) => m.nome);
+  if ([...sel.options].map((o) => o.value).join('|') !== nomes.join('|')) sel.replaceChildren(...nomes.map((n) => el('option', { value: n, textContent: n })));
+  if (modelo) sel.value = modelo;
+  const m = dados.modelos.find((x) => x.nome === modelo);
+  const img = $('modelo-foto');
+  img.hidden = !m?.foto;
+  if (m?.foto && img.getAttribute('src') !== urlFoto(m.nome)) img.src = urlFoto(m.nome);
+  $('modelo-info').textContent = !m ? 'Cadastre uma modelo na aba Modelos.'
+    : !m.foto ? 'Falta a foto desta modelo.' : m.descricao ? 'Foto e descrição prontas.' : 'Sem descrição: só a foto será usada.';
+
+  for (const [nome, linha] of linhas) {
+    if (!dados.videos.some((v) => v.nome === nome)) { linha.tr.remove(); linhas.delete(nome); marcados.delete(nome); }
+  }
+  dados.videos.forEach((v) => {
+    const linha = linhas.get(v.nome) || criarLinha(v);
+    linha.caixa.checked = marcados.has(v.nome);
+    linha.duracao.textContent = v.erro ? '—' : v.corte ? `${v.duracao}s (cortado de ${v.total.toFixed(1)}s)` : `${v.duracao}s`;
+    linha.duracao.title = v.erro || '';
+    for (const [campo, valor] of [[linha.inicio, v.inicio ? String(v.inicio) : ''], [linha.alvo, v.alvo || '']]) {
+      if (document.activeElement !== campo && !campo.dataset.mudado) campo.value = valor;
+    }
+    const [rotulo, classe] = STATUS[v.status] || [v.status, ''];
+    linha.etiqueta.textContent = rotulo;
+    linha.etiqueta.className = `etiqueta ${classe}`;
+    linha.detalhe.textContent = v.erro || v.mensagem || '';
+    linha.ver.hidden = !v.arquivo;
+    linha.ver.dataset.arquivo = v.arquivo || '';
+    linha.refazer.hidden = !['concluido', 'incerto', 'enviando'].includes(v.status);
+    linha.limpar.hidden = !['concluido', 'falhou', 'incerto', 'enviando', 'refazendo'].includes(v.status);
+    linha.limpar.textContent = v.arquivo ? 'Excluir resultado' : 'Limpar status';
+    linha.buscar.hidden = v.status !== 'enviado';
+    linha.remover.disabled = v.status === 'fila';
+  });
+  $('vazio').hidden = dados.videos.length > 0;
+  $('parar').hidden = dados.fila.total === 0;
+  desenharResumo();
+}
+
+function selecionaveis() {
+  return dados.videos.filter((v) => marcados.has(v.nome) && !v.erro && !['fila', 'enviado', 'concluido', 'incerto', 'enviando'].includes(v.status)).map((v) => v.nome);
+}
+function desenharResumo() {
+  const n = selecionaveis().length;
+  const fila = dados.fila.total ? ` · Na fila geral: ${dados.fila.total} (${dados.fila.ativos} gerando)` : '';
+  $('resumo').textContent = (n ? `${n} vídeo(s) para gerar` : 'Nenhum vídeo selecionado para gerar') + fila;
+  $('gerar').disabled = !n || !dados.modelos.find((m) => m.nome === modelo)?.foto;
+  $('verificar').disabled = !modelo || dados.videos.length === 0;
+  $('verificar').textContent = marcados.size ? 'Verificar selecionados' : 'Verificar lote';
+  $('todos').checked = dados.videos.length > 0 && marcados.size === dados.videos.length;
+}
+
+function criarLinha(v) {
+  const caixa = el('input', { type: 'checkbox', ariaLabel: `Selecionar ${v.nome}` });
+  const nome = el('button', { className: 'botao secundario pequeno', textContent: v.nome, title: 'Assistir o original' });
+  const renomear = el('button', { className: 'botao secundario pequeno', textContent: '✎', title: 'Renomear o vídeo', ariaLabel: `Renomear ${v.nome}` });
+  const duracao = el('td');
+  const inicio = el('input', { type: 'text', className: 'inicio', placeholder: '0', ariaLabel: `Início de ${v.nome}` });
+  const alvo = el('input', { type: 'text', className: 'alvo', placeholder: 'the main person', ariaLabel: `Quem trocar em ${v.nome}` });
+  const etiqueta = el('span', { className: 'etiqueta' });
+  const detalhe = el('div', { className: 'apagado' });
+  const ver = el('button', { className: 'botao pequeno', textContent: 'Ver resultado' });
+  const buscar = el('button', { className: 'botao secundario pequeno', textContent: 'Buscar resultado' });
+  const refazer = el('button', { className: 'botao secundario pequeno', textContent: 'Refazer' });
+  const limpar = el('button', { className: 'botao secundario pequeno', textContent: 'Excluir resultado' });
+  const remover = el('button', { className: 'botao perigo pequeno', textContent: 'Excluir vídeo' });
+  const tr = el('tr', {},
+    el('td', {}, caixa), el('td', { className: 'nome' }, el('div', { className: 'linha' }, nome, renomear)), duracao, el('td', {}, inicio), el('td', {}, alvo),
+    el('td', {}, etiqueta, detalhe), el('td', {}, el('div', { className: 'acoes' }, ver, buscar, refazer, limpar, remover)));
+  $('linhas').append(tr);
+
+  caixa.onchange = () => { caixa.checked ? marcados.add(v.nome) : marcados.delete(v.nome); desenharResumo(); };
+  nome.onclick = () => assistir(`midia/video?arquivo=${encodeURIComponent(v.nome)}`);
+  ver.onclick = () => assistir(`midia/saida?modelo=${encodeURIComponent(modelo)}&arquivo=${encodeURIComponent(ver.dataset.arquivo)}`);
+  const salvar = agir(async () => {
+    await chamar('salvar-video', { video: v.nome, alvo: alvo.value, inicio: inicio.value });
+    delete alvo.dataset.mudado;
+    delete inicio.dataset.mudado;
+    await atualizar();
+  });
+  for (const campo of [inicio, alvo]) {
+    campo.oninput = () => { campo.dataset.mudado = '1'; };
+    campo.onchange = salvar;
+  }
+  buscar.onclick = agir(async () => { await chamar('gerar', { modelo, videos: [v.nome] }); await atualizar(); });
+  refazer.onclick = agir(() => pedirConfirmacao([v.nome], true));
+  renomear.onclick = agir(async () => {
+    const novo = await perguntar({ titulo: 'Renomear vídeo', texto: `Novo nome para "${v.nome}" (sem a extensão).`, campo: 'Nome do vídeo', valor: v.nome.replace(/\.[^.]+$/, ''), botao: 'Renomear' });
+    if (novo === null) return;
+    const r = await chamar('renomear-video', { video: v.nome, novo });
+    if (marcados.delete(v.nome)) marcados.add(r.nome);
+    await atualizar();
+  });
+  limpar.onclick = agir(async () => {
+    const pronto = limpar.textContent === 'Excluir resultado'; // o estado atual, não o da criação da linha
+    const ok = await perguntar({
+      titulo: pronto ? 'Excluir resultado' : 'Limpar status', botao: pronto ? 'Excluir' : 'Limpar', perigo: Boolean(pronto),
+      texto: pronto ? `O resultado de "${v.nome}" com a modelo "${modelo}" vai para a pasta lixeira e o vídeo volta a ficar disponível para gerar.`
+        : `O status de "${v.nome}" com a modelo "${modelo}" será apagado e o vídeo volta a ficar disponível para gerar. Se o envio ficou sem confirmação, confira antes o histórico no Higgsfield.`,
+    });
+    if (!ok) return;
+    await chamar('excluir-resultado', { modelo, video: v.nome });
+    await atualizar();
+  });
+  remover.onclick = agir(async () => {
+    const ok = await perguntar({
+      titulo: 'Excluir vídeo', botao: 'Excluir', perigo: true,
+      texto: `"${v.nome}" e as anotações dele (início e quem trocar) vão para a pasta lixeira. Os resultados já gerados continuam nas pastas das modelos.`,
+    });
+    if (!ok) return;
+    await chamar('remover-video', { video: v.nome });
+    await atualizar();
+  });
+
+  const linha = { tr, caixa, duracao, inicio, alvo, etiqueta, detalhe, ver, buscar, refazer, limpar, remover };
+  linhas.set(v.nome, linha);
+  return linha;
+}
+
+// Caixa de pergunta própria (o Electron não tem prompt()). Devolve o texto, true ou null se cancelar.
+function perguntar({ titulo, texto, campo, valor = '', botao = 'OK', perigo = false }) {
+  return new Promise((resolver) => {
+    const caixa = $('pergunta');
+    const entrada = $('pergunta-campo');
+    const ok = $('pergunta-ok');
+    $('pergunta-titulo').textContent = titulo;
+    $('pergunta-texto').textContent = texto;
+    entrada.hidden = !campo;
+    entrada.value = valor;
+    entrada.placeholder = campo || '';
+    ok.textContent = botao;
+    ok.className = `botao${perigo ? ' perigo' : ''}`;
+    let resposta = null;
+    ok.onclick = () => { resposta = campo ? entrada.value : true; caixa.close(); };
+    $('pergunta-cancelar').onclick = () => caixa.close();
+    entrada.onkeydown = (e) => { if (e.key === 'Enter') ok.click(); };
+    caixa.onclose = () => resolver(resposta);
+    caixa.showModal();
+    if (campo) { entrada.focus(); entrada.select(); }
+  });
+}
+
+function assistir(url) {
+  $('player').src = url;
+  $('assistir').showModal();
+}
+$('assistir').addEventListener('close', () => { $('player').pause(); $('player').removeAttribute('src'); });
+$('fechar-player').onclick = () => $('assistir').close();
+
+// ---------- gerar ----------
+let aConfirmar = null;
+async function pedirConfirmacao(videos, refazer = false) {
+  const alvo = modelo;
+  const { total, semPreco, saldo } = await chamar('estimar', { videos });
+  aConfirmar = { modelo: alvo, videos, refazer };
+  $('confirmar-texto').textContent = `${videos.length} vídeo(s) com a modelo "${alvo}", em ${dados.config.resolucao}. `
+    + `Custo estimado: ${total} créditos${semPreco ? ` (+${semPreco} sem estimativa)` : ''}. `
+    + `Saldo: ${saldo ?? 'não consegui consultar'}.`
+    + (refazer ? ' Isto é um novo envio e cobra de novo; se o anterior ficou sem confirmação, confira antes no histórico do Higgsfield.' : '');
+  $('confirmar').showModal();
+}
+$('gerar').onclick = agir(() => pedirConfirmacao(selecionaveis()));
+$('cancelar').onclick = () => $('confirmar').close();
+$('confirmar-gerar').onclick = agir(async () => {
+  $('confirmar').close();
+  await chamar('gerar', aConfirmar);
+  aConfirmar.videos.forEach((v) => marcados.delete(v));
+  await atualizar();
+});
+// ---------- verificar lote ----------
+const lista = (marca, classe, itens) => el('ul', {}, ...itens.map((t) => el('li', {}, el('span', { className: `marca ${classe}`, textContent: marca }), el('span', { textContent: t }))));
+const secao = (titulo, ...filhos) => el('div', {}, el('h3', { textContent: titulo }), ...filhos);
+let aVerificar = null;
+
+let videosVerificados = [];
+function cartaoDeVideo(i) {
+  const a = i.analise;
+  const notaIa = !a ? [] : [el('p', { className: a.erro ? 'erro-texto' : 'ia-nota', textContent: a.erro ? `IA: não consegui analisar (${a.erro}).`
+    : [a.pessoas >= 2 ? `IA viu ${a.pessoas} pessoas${a.aplicada ? ' e preencheu "Quem trocar" abaixo: confira se é a pessoa certa' : (i.alvo ? '; o seu "Quem trocar" foi mantido' : '')}.` : a.pessoas === 1 ? 'IA viu 1 pessoa.' : 'IA não viu pessoas.', a.observacoes].filter(Boolean).join(' ') })];
+  const cab = el('div', { className: 'cab-video' }, el('strong', { textContent: i.video }),
+    el('span', { className: 'apagado', textContent: i.vai
+      ? [i.duracao ? `${i.duracao}s` : '', i.custo === null ? 'custo ?' : `${i.custo} créditos`, i.corte ? (i.inicio > 0 ? `corte a partir de ${i.inicio}s` : `cortado em ${i.duracao}s (tem ${i.total.toFixed(1)}s)`) : ''].filter(Boolean).join(' · ')
+      : `não vai gerar: ${i.motivo}` }));
+  if (!i.vai) { cab.lastChild.className = i.problema ? 'erro-texto' : 'apagado'; return el('div', { className: 'video-card' }, cab); }
+  const alvo = el('input', { type: 'text', className: 'alvo', value: i.alvo, placeholder: 'the main person', ariaLabel: `Quem trocar em ${i.video}` });
+  alvo.onchange = agir(async () => {
+    await chamar('salvar-video', { video: i.video, alvo: alvo.value, inicio: i.inicio || '' });
+    await rodarVerificacao(false);
+    await atualizar();
+  });
+  return el('div', { className: 'video-card' }, cab, ...notaIa,
+    i.amostra ? el('img', { className: 'amostra', src: `midia/amostra?arquivo=${encodeURIComponent(i.amostra)}`, alt: `Quadros de ${i.video}` }) : el('p', { className: 'apagado', textContent: 'Sem quadros para conferir.' }),
+    el('label', {}, 'Quem trocar (em inglês, vazio = a pessoa principal)', alvo),
+    ...(i.prompt ? [el('details', {}, el('summary', { textContent: 'Ver o prompt deste vídeo' }), el('pre', { textContent: i.prompt }))] : []));
+}
+
+async function rodarVerificacao(novo) {
+  if (novo) {
+    // Sem seleção, confere todos os vídeos da lista.
+    const marcadosAgora = dados.videos.filter((v) => marcados.has(v.nome)).map((v) => v.nome);
+    videosVerificados = marcadosAgora.length ? marcadosAgora : dados.videos.map((v) => v.nome);
+    $('verificacao-corpo').replaceChildren(el('p', { className: 'apagado', textContent: 'Conferindo (consulta o saldo e os preços e tira quadros de cada vídeo, pode levar alguns segundos; com a análise por IA ligada, um pouco mais)...' }));
+    $('verificacao-gerar').disabled = true;
+    $('verificacao').showModal();
+  }
+  const topo = $('verificacao').scrollTop;
+  const r = await chamar('verificar', { modelo, videos: videosVerificados });
+  aVerificar = { modelo: r.modelo.nome, videos: r.aGerar };
+  const m = r.modelo;
+  const feitos = r.itens.filter((i) => i.vai);
+  $('verificacao-corpo').replaceChildren(
+    el('div', { className: `veredito ${r.ok ? 'ok' : 'ruim'}`, textContent: r.ok
+      ? `Pronto para gerar: ${feitos.length} vídeo(s), cerca de ${r.total} créditos de ${r.saldo} disponíveis.`
+      : r.problemas.length ? 'Há problemas a resolver antes de gerar.' : 'Nada para gerar com esta seleção.' }),
+    ...(r.problemas.length ? [secao('Problemas', lista('✕', 'ruim', [...new Set(r.problemas)]))] : []),
+    ...(r.avisos.length ? [secao('Atenção', lista('!', 'atencao', r.avisos))] : []),
+    secao('Modelo e ambiente', lista('✓', 'ok', [
+      `Modelo "${m.nome}": ${m.foto ? 'foto ok' : 'sem foto'}${m.descricao ? ', descrição ok' : ', sem descrição'}`,
+      `Tatuagem: ${m.tatuagem ? 'marcada (mantém as tatuagens da foto)' : 'não marcada'}${m.promptProprio ? ' · usa prompt próprio' : ' · usa o prompt padrão'}`,
+      `Configuração: ${r.config.modeloVideo}, ${r.config.resolucao}, áudio ${r.config.audio ? 'ligado' : 'desligado'}`,
+      r.ia.ativa ? `Análise por IA (${r.ia.provedor}, ${r.ia.modelo}): ${r.ia.analisados} vídeo(s) analisados, ${r.ia.comVarias} com mais de uma pessoa${r.ia.aplicados ? `, ${r.ia.aplicados} com "Quem trocar" preenchido` : ''}`
+        : 'Análise por IA desligada (ative em Prompt e ajustes para detectar vídeos com mais de uma pessoa)',
+      `Higgsfield: ${r.ferramentas.cli ? 'CLI instalado' : 'CLI ausente'} · ffmpeg ${r.ferramentas.ffmpeg && r.ferramentas.ffprobe ? 'ok' : 'ausente'} · saldo ${r.saldo ?? 'indisponível'}`,
+    ])),
+    secao(`Revisão dos vídeos (${r.itens.length})`,
+      el('p', { className: 'apagado', textContent: 'Confira os quadros de cada vídeo. Se aparecer mais de uma pessoa, escreva em "Quem trocar" qual delas deve ser substituída, por exemplo: the man with short dark hair (not the woman with blue hair). A alteração é salva na hora e vale só para esse vídeo.' }),
+      ...r.itens.map(cartaoDeVideo)));
+  $('verificacao-gerar').disabled = !r.ok;
+  $('verificacao').scrollTop = topo;
+}
+$('verificar').onclick = agir(() => rodarVerificacao(true));
+
+// ---------- análise por IA (configuração) ----------
+let iaDesenhada = false;
+function desenharIa(e) {
+  if (!iaDesenhada) {
+    $('ia-provedor').replaceChildren(el('option', { value: '', textContent: 'Desativada' }), ...e.provedores.map((p) => el('option', { value: p.id, textContent: p.nome })));
+    iaDesenhada = true;
+  }
+  $('ia-provedor').value = e.provedor;
+  $('ia-modelo').value = e.modelo;
+  $('ia-chave').value = '';
+  $('ia-chave').placeholder = e.temChave ? 'Chave salva (cifrada neste computador). Digite para trocar.' : 'Cole a chave de API aqui';
+  $('ia-estado').textContent = !e.provedor ? 'Desativada: nada é enviado.'
+    : !e.temChave ? 'Falta salvar a chave de API.' : `Ativa: ${e.provedores.find((p) => p.id === e.provedor)?.nome}, modelo ${e.modelo}.`;
+  if (!e.cifraDisponivel) $('ia-estado').textContent += ' Atenção: este computador não tem armazenamento seguro, então a chave não poderá ser salva.';
+}
+$('ia-provedor').onchange = () => {
+  // Troca para o modelo sugerido do serviço, a não ser que o usuário tenha escrito outro.
+  chamar('ia-estado', {}).then((e) => {
+    const padroes = e.provedores.map((p) => p.modelo);
+    if (!$('ia-modelo').value || padroes.includes($('ia-modelo').value)) $('ia-modelo').value = e.provedores.find((p) => p.id === $('ia-provedor').value)?.modelo || '';
+  });
+};
+const salvarIa = () => chamar('ia-salvar', { provedor: $('ia-provedor').value, modelo: $('ia-modelo').value, chave: $('ia-chave').value }).then(desenharIa);
+$('ia-salvar').onclick = agir(async () => { await salvarIa(); salvo($('ia-salvar')); });
+$('ia-testar').onclick = agir(async () => {
+  await salvarIa();
+  $('ia-estado').textContent = 'Testando...';
+  try {
+    const r = await chamar('ia-testar', {});
+    $('ia-estado').textContent = `Funcionou: o serviço respondeu "${r.resposta}".`;
+  } catch (e) {
+    $('ia-estado').textContent = `Não funcionou: ${e.message}`;
+  }
+});
+$('ia-remover').onclick = agir(async () => { desenharIa(await chamar('ia-remover-chave', {})); });
+$('verificacao-fechar').onclick = () => $('verificacao').close();
+$('verificacao-gerar').onclick = agir(async () => {
+  $('verificacao').close();
+  if (aVerificar?.modelo === modelo) await pedirConfirmacao(aVerificar.videos);
+});
+
+// ---------- status do lote ----------
+let situacaoTimer = null;
+async function desenharSituacao() {
+  const s = await chamar('status-lote', {});
+  const soma = (k) => s.modelos.reduce((t, m) => t + m.contagem[k], 0);
+  const total = s.modelos.reduce((t, m) => t + m.total, 0) || 1;
+  const cores = { pronto: 'var(--success)', andamento: 'var(--accent)', problema: 'var(--danger)' };
+  const numero = (valor, rotulo) => el('div', { className: 'numero' }, el('b', { textContent: String(valor) }), el('span', { textContent: rotulo }));
+  const atividade = s.modelos.flatMap((m) => m.atividade.map((a) => ({ ...a, modelo: m.nome })));
+  $('situacao-corpo').replaceChildren(
+    el('div', { className: 'cartoes' }, numero(soma('novo'), 'a gerar'), numero(soma('andamento'), 'em andamento'), numero(soma('pronto'), 'prontos'), numero(soma('problema'), 'com problema')),
+    el('div', { className: 'barra-progresso' }, ...['pronto', 'andamento', 'problema'].map((k) => el('i', { style: `width:${(soma(k) / total) * 100}%;background:${cores[k]}` }))),
+    el('p', { className: 'apagado', textContent: [
+      s.fila.total ? `Fila: ${s.fila.total} (${s.fila.ativos} gerando agora, até ${s.fila.simultaneos} ao mesmo tempo). Previsão de cerca de ${s.previsaoMinutos} min, só como referência.` : 'Fila vazia.',
+      s.conta.creditos !== null ? `Saldo: ${s.conta.creditos} créditos.` : '',
+    ].filter(Boolean).join(' ') }),
+    ...(s.aviso ? [el('div', { className: 'veredito ruim', textContent: s.aviso })] : []),
+    secao('Por modelo', el('table', {},
+      el('thead', {}, el('tr', {}, ...['Modelo', 'A gerar', 'Em andamento', 'Prontos', 'Problema'].map((t) => el('th', { textContent: t })))),
+      el('tbody', {}, ...(s.modelos.length ? s.modelos : [{ nome: 'Nenhuma modelo cadastrada', contagem: {} }]).map((m) => el('tr', {},
+        el('td', { textContent: m.nome }), ...['novo', 'andamento', 'pronto', 'problema'].map((k) => el('td', { textContent: String(m.contagem[k] ?? '') }))))))),
+    ...(atividade.length ? [secao('Em andamento e com problema', el('ul', {}, ...atividade.map((a) => {
+      const [rotulo, classe] = STATUS[a.status] || [a.status, ''];
+      return el('li', {}, el('span', { className: `etiqueta ${classe}`, textContent: rotulo }), el('span', { textContent: `${a.modelo} · ${a.video}${a.mensagem ? ` — ${a.mensagem}` : ''}` }));
+    })))] : []));
+}
+$('status-lote').onclick = agir(async () => {
+  $('situacao-corpo').replaceChildren();
+  await desenharSituacao();
+  $('situacao').showModal();
+  situacaoTimer = setInterval(() => desenharSituacao().catch(falhou), 3000);
+});
+$('situacao').addEventListener('close', () => clearInterval(situacaoTimer));
+$('situacao-fechar').onclick = () => $('situacao').close();
+
+$('parar').onclick = agir(async () => { await chamar('parar', {}); await atualizar(); });
+$('pasta').onclick = agir(async () => { await chamar('abrir-pasta', { modelo }); });
+$('todos').onchange = () => {
+  dados.videos.forEach((v) => ($('todos').checked ? marcados.add(v.nome) : marcados.delete(v.nome)));
+  desenharLote();
+};
+$('modelo').onchange = agir(async () => { modelo = $('modelo').value; marcados.clear(); await atualizar(); });
+
+// ---------- envio de arquivos ----------
+function areaDeSoltar(area, entrada, receber) {
+  const usar = agir(async (lista) => { if (lista.length) await receber([...lista]); entrada.value = ''; });
+  entrada.onchange = () => usar(entrada.files);
+  area.ondragover = (e) => { e.preventDefault(); area.classList.add('sobre'); };
+  area.ondragleave = () => area.classList.remove('sobre');
+  area.ondrop = (e) => { e.preventDefault(); area.classList.remove('sobre'); usar(e.dataTransfer.files); };
+}
+for (const tipo of ['dragover', 'drop']) window.addEventListener(tipo, (e) => e.preventDefault());
+
+areaDeSoltar($('soltar-videos'), $('arquivos-videos'), async (arquivos) => {
+  let feitos = 0;
+  try {
+    for (const f of arquivos) {
+      $('envio-videos').textContent = `Copiando ${f.name} (${++feitos}/${arquivos.length})...`;
+      const { nome } = await chamar('importar-video', { caminho: window.estudio.caminho(f) });
+      marcados.add(nome);
+    }
+  } finally {
+    $('envio-videos').textContent = '';
+    await atualizar();
+  }
+});
+areaDeSoltar($('soltar-foto'), $('arquivo-foto'), async ([f]) => {
+  await chamar('importar-foto', { nome: editando, caminho: window.estudio.caminho(f) });
+  versaoFoto++;
+  await atualizar();
+});
+
+// ---------- modelos ----------
+let listaDesenhada = '';
+function desenharModelos() {
+  const chave = JSON.stringify([editando, versaoFoto, dados.modelos.map((m) => [m.nome, m.foto])]);
+  if (chave !== listaDesenhada) {
+    listaDesenhada = chave;
+    $('lista-modelos').replaceChildren(...dados.modelos.map((m) => {
+      const b = el('button', { className: 'item', ariaCurrent: String(m.nome === editando) },
+        m.foto ? el('img', { src: urlFoto(m.nome), alt: '' }) : el('span', { className: 'sem' }), el('span', { textContent: m.nome }));
+      b.onclick = () => { editando = m.nome; desenharModelos(); };
+      return b;
+    }));
+  }
+  const m = dados.modelos.find((x) => x.nome === editando);
+  $('editor').hidden = !m;
+  if (!m) return;
+  $('editor-titulo').textContent = m.nome;
+  const img = $('editor-foto');
+  img.hidden = !m.foto;
+  if (m.foto && img.getAttribute('src') !== urlFoto(m.nome)) img.src = urlFoto(m.nome);
+  if (formAberto !== m.nome) {
+    formAberto = m.nome;
+    $('descricao').value = m.descricao;
+    $('prompt-modelo').value = m.prompt;
+    $('tatuagem').checked = m.tatuagem;
+  }
+}
+$('criar').onclick = agir(async () => {
+  const { nome } = await chamar('criar-modelo', { nome: $('novo-nome').value });
+  $('novo-nome').value = '';
+  editando = nome;
+  await atualizar();
+});
+$('renomear-modelo').onclick = agir(async () => {
+  const novo = await perguntar({ titulo: 'Renomear modelo', texto: `Novo nome para "${editando}". Os resultados já gerados acompanham o novo nome.`, campo: 'Nome da modelo', valor: editando, botao: 'Renomear' });
+  if (novo === null) return;
+  const r = await chamar('renomear-modelo', { nome: editando, novo });
+  if (modelo === editando) modelo = r.nome;
+  editando = r.nome;
+  formAberto = '';
+  await atualizar();
+});
+$('excluir-modelo').onclick = agir(async () => {
+  const ok = await perguntar({
+    titulo: 'Excluir modelo', botao: 'Excluir', perigo: true,
+    texto: `A foto, a descrição e os resultados de "${editando}" vão para a pasta lixeira. Os vídeos originais não são apagados.`,
+  });
+  if (!ok) return;
+  await chamar('excluir-modelo', { nome: editando });
+  if (modelo === editando) { modelo = null; marcados.clear(); }
+  editando = null;
+  formAberto = '';
+  await atualizar();
+});
+$('copiar-padrao').onclick = () => { $('prompt-modelo').value = dados.promptPadrao; };
+$('salvar-modelo').onclick = agir(async () => {
+  await chamar('salvar-modelo', { nome: editando, descricao: $('descricao').value, prompt: $('prompt-modelo').value, tatuagem: $('tatuagem').checked });
+  await atualizar();
+  salvo($('salvar-modelo'));
+});
+
+// ---------- ajustes ----------
+let ajustesAbertos = false;
+function desenharAjustes() {
+  if (ajustesAbertos) return;
+  ajustesAbertos = true;
+  $('resolucao').value = dados.config.resolucao;
+  $('simultaneos').value = String(dados.config.simultaneos);
+  $('audio').checked = dados.config.audio;
+  $('prompt-padrao').value = dados.promptPadrao;
+  chamar('ia-estado', {}).then(desenharIa).catch(falhou);
+}
+function salvo(botao) {
+  const texto = botao.textContent;
+  botao.textContent = 'Salvo ✓';
+  botao.disabled = true;
+  setTimeout(() => { botao.textContent = texto; botao.disabled = false; }, 1500);
+}
+$('salvar-config').onclick = agir(async () => {
+  await chamar('config', { resolucao: $('resolucao').value, simultaneos: Number($('simultaneos').value), audio: $('audio').checked });
+  await atualizar();
+  salvo($('salvar-config'));
+});
+$('salvar-padrao').onclick = agir(async () => {
+  await chamar('prompt-padrao', { texto: $('prompt-padrao').value });
+  await atualizar();
+  salvo($('salvar-padrao'));
+});
+
+for (const aba of document.querySelectorAll('.aba')) {
+  aba.onclick = () => {
+    for (const outra of document.querySelectorAll('.aba')) {
+      outra.toggleAttribute('aria-current', outra === aba);
+      if (outra === aba) outra.setAttribute('aria-current', 'page');
+      $(`tela-${outra.dataset.aba}`).hidden = outra !== aba;
+    }
+  };
+}
+
+atualizar().catch(falhou);
+setInterval(() => atualizar().catch(falhou), 3000);

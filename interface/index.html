@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'">
+  <title>Estúdio de Lotes</title>
+  <link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+  <nav class="abas">
+    <button class="aba" data-aba="lote" aria-current="page">Gerar lote</button>
+    <button class="aba" data-aba="modelos">Modelos</button>
+    <button class="aba" data-aba="ajustes">Prompt e ajustes</button>
+    <span class="espaco"></span>
+    <span id="conta" class="conta"></span>
+  </nav>
+  <p id="aviso" class="aviso" hidden></p>
+
+  <main id="tela-lote" class="tela">
+    <aside class="coluna">
+      <section class="cartao">
+        <h2>1 · Modelo</h2>
+        <select id="modelo" aria-label="Modelo do lote"></select>
+        <img id="modelo-foto" class="foto" alt="Foto da modelo" hidden>
+        <p id="modelo-info" class="apagado"></p>
+      </section>
+      <section class="cartao">
+        <h2>2 · Vídeos</h2>
+        <label class="soltar" id="soltar-videos">
+          <strong>Arraste vários vídeos aqui</strong>
+          <span class="apagado">MP4 ou MOV, pelo menos 5 segundos</span>
+          <span class="botao">Escolher vídeos</span>
+          <input id="arquivos-videos" type="file" accept=".mp4,.mov" multiple>
+        </label>
+        <p id="envio-videos" class="apagado"></p>
+      </section>
+    </aside>
+    <div class="coluna">
+      <section class="cartao">
+        <h2>3 · Lote</h2>
+        <div class="tabela-caixa">
+          <table>
+            <thead>
+              <tr>
+                <th><input type="checkbox" id="todos" aria-label="Selecionar todos"></th>
+                <th>Vídeo</th><th>Duração</th><th>Início (s)</th><th>Quem trocar (opcional, em inglês)</th><th>Status</th><th></th>
+              </tr>
+            </thead>
+            <tbody id="linhas"></tbody>
+          </table>
+        </div>
+        <p id="vazio" class="apagado">Adicione vídeos para começar.</p>
+        <div class="barra">
+          <span id="resumo">Nenhum vídeo selecionado.</span>
+          <span class="espaco"></span>
+          <button id="status-lote" class="botao secundario">Status do lote</button>
+          <button id="pasta" class="botao secundario">Abrir pasta dos resultados</button>
+          <button id="parar" class="botao secundario" hidden>Parar fila</button>
+          <button id="verificar" class="botao secundario" disabled>Verificar lote</button>
+          <button id="gerar" class="botao" disabled>Gerar selecionados</button>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <main id="tela-modelos" class="tela" hidden>
+    <aside class="coluna">
+      <section class="cartao">
+        <h2>Suas modelos</h2>
+        <div id="lista-modelos" class="lista"></div>
+      </section>
+      <section class="cartao">
+        <h2>Nova modelo</h2>
+        <input id="novo-nome" type="text" placeholder="Nome da modelo" maxlength="41">
+        <button id="criar" class="botao">Criar</button>
+      </section>
+    </aside>
+    <div class="coluna">
+      <section class="cartao" id="editor">
+        <div class="barra">
+          <h2 id="editor-titulo">Modelo</h2>
+          <span class="espaco"></span>
+          <button id="renomear-modelo" class="botao secundario pequeno">Renomear</button>
+          <button id="excluir-modelo" class="botao perigo pequeno">Excluir modelo</button>
+        </div>
+        <div class="editor">
+          <div>
+            <label class="soltar" id="soltar-foto">
+              <img id="editor-foto" class="foto" alt="Foto da modelo" hidden>
+              <strong>Arraste a foto ou prancha</strong>
+              <span class="apagado">JPG, PNG ou WEBP</span>
+              <span class="botao secundario">Escolher imagem</span>
+              <input id="arquivo-foto" type="file" accept=".jpg,.jpeg,.png,.webp">
+            </label>
+          </div>
+          <div class="coluna">
+            <label for="descricao">Descrição da modelo (características físicas)</label>
+            <textarea id="descricao" rows="14" placeholder="Cabelo, pele, rosto, corpo, tatuagens, acessórios..."></textarea>
+            <label class="linha"><input id="tatuagem" type="checkbox"> A modelo tem tatuagem</label>
+            <p class="apagado">Marcado: o resultado mantém as tatuagens da foto. Desmarcado: usa o que o prompt disser (o padrão pede pele sem tatuagem). As tatuagens da pessoa do vídeo nunca são copiadas pelo prompt padrão.</p>
+            <details>
+              <summary>Prompt próprio desta modelo (opcional)</summary>
+              <p class="apagado">Vazio = usa o prompt padrão.</p>
+              <button id="copiar-padrao" class="botao secundario">Começar do padrão</button>
+              <textarea id="prompt-modelo" rows="12"></textarea>
+            </details>
+            <button id="salvar-modelo" class="botao">Salvar modelo</button>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <main id="tela-ajustes" class="tela" hidden>
+    <aside class="coluna">
+      <section class="cartao">
+        <h2>Geração (WAN 3.0)</h2>
+        <label for="resolucao">Resolução</label>
+        <select id="resolucao"><option>480p</option><option>720p</option><option>1080p</option></select>
+        <label for="simultaneos">Gerações ao mesmo tempo</label>
+        <select id="simultaneos"><option>1</option><option>2</option><option>3</option><option>4</option></select>
+        <label class="linha"><input id="audio" type="checkbox"> Gerar com áudio</label>
+        <button id="salvar-config" class="botao">Salvar ajustes</button>
+      </section>
+      <section class="cartao">
+        <h2>Análise por IA (opcional)</h2>
+        <p class="apagado">No Verificar lote, a IA olha os 4 quadros de cada vídeo, vê se há mais de uma pessoa e sugere o "Quem trocar". Ao usar, esses quadros (imagens pequenas, nunca o vídeo inteiro) são enviados ao serviço escolhido com a sua chave, e a cobrança é da sua conta nele. Vem desativada.</p>
+        <label for="ia-provedor">Serviço</label>
+        <select id="ia-provedor"><option value="">Desativada</option></select>
+        <label for="ia-modelo">Modelo</label>
+        <input id="ia-modelo" type="text" autocomplete="off" spellcheck="false">
+        <label for="ia-chave">Chave de API</label>
+        <input id="ia-chave" type="password" autocomplete="off" spellcheck="false">
+        <p id="ia-estado" class="apagado"></p>
+        <div class="barra">
+          <button id="ia-salvar" class="botao">Salvar</button>
+          <button id="ia-testar" class="botao secundario">Salvar e testar</button>
+          <button id="ia-remover" class="botao secundario">Remover chave</button>
+        </div>
+      </section>
+    </aside>
+    <div class="coluna">
+      <section class="cartao">
+        <h2>Prompt padrão</h2>
+        <p class="apagado">{{target}} = quem trocar no vídeo · {{identity}} = descrição da modelo</p>
+        <textarea id="prompt-padrao" rows="24"></textarea>
+        <button id="salvar-padrao" class="botao">Salvar prompt padrão</button>
+      </section>
+    </div>
+  </main>
+
+  <dialog id="verificacao" class="largo">
+    <h2>Verificar lote</h2>
+    <p class="apagado">Confere tudo antes de gerar e mostra os quadros de cada vídeo. Nada é enviado e nenhum crédito é gasto.</p>
+    <div id="verificacao-corpo" class="relatorio"></div>
+    <div class="barra">
+      <span class="espaco"></span>
+      <button id="verificacao-fechar" class="botao secundario">Fechar</button>
+      <button id="verificacao-gerar" class="botao" disabled>Gerar agora</button>
+    </div>
+  </dialog>
+
+  <dialog id="situacao" class="largo">
+    <h2>Status do lote</h2>
+    <div id="situacao-corpo" class="relatorio"></div>
+    <div class="barra">
+      <span class="espaco"></span>
+      <button id="situacao-fechar" class="botao secundario">Fechar</button>
+    </div>
+  </dialog>
+
+  <dialog id="confirmar">
+    <h2>Confirmar geração</h2>
+    <p id="confirmar-texto"></p>
+    <p class="apagado">Ao gerar, os vídeos e a foto são enviados ao Higgsfield e os créditos são cobrados. Use apenas vídeos e imagens que você tem autorização para usar.</p>
+    <div class="barra">
+      <span class="espaco"></span>
+      <button id="cancelar" class="botao secundario">Cancelar</button>
+      <button id="confirmar-gerar" class="botao">Gerar</button>
+    </div>
+  </dialog>
+
+  <dialog id="pergunta">
+    <h2 id="pergunta-titulo"></h2>
+    <p id="pergunta-texto"></p>
+    <input id="pergunta-campo" type="text" maxlength="82">
+    <div class="barra">
+      <span class="espaco"></span>
+      <button id="pergunta-cancelar" class="botao secundario">Cancelar</button>
+      <button id="pergunta-ok" class="botao">OK</button>
+    </div>
+  </dialog>
+
+  <dialog id="assistir">
+    <video id="player" controls></video>
+    <div class="barra"><span class="espaco"></span><button id="fechar-player" class="botao secundario">Fechar</button></div>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>

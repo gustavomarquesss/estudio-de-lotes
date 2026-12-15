@@ -1,0 +1,11 @@
+{
+  "name": "estudio-de-lotes",
+  "productName": "Estudio de Lotes",
+  "version": "1.0.0",
+  "private": true,
+  "main": "principal.mjs",
+  "devDependencies": {
+    "electron": "45.2.3"
+  },
+  "description": "Troca de pessoa em vídeos, em lote, com a Higgsfield"
+}

@@ -1,0 +1,11 @@
+# Dados de cada pessoa: nunca vão para o Git
+modelos/
+videos/
+saidas/
+cortes/
+lixeira/
+verificacao/
+# Instalações locais
+node_modules/
+programa/motor/
+*.log
