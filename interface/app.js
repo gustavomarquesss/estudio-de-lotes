@@ -5,6 +5,9 @@ let modelo = null;          // modelo do lote
 let editando = null;        // modelo aberta na aba Modelos
 let formAberto = '';        // evita que a atualização apague o que está sendo digitado
 const marcados = new Set();
+// Vídeos já gerados com a modelo escolhida ficam ocultos da lista; esta opção os mostra de volta.
+let mostrarConcluidos = localStorage.getItem('mostrarConcluidos') === '1';
+const visiveis = () => dados.videos.filter((v) => mostrarConcluidos || v.status !== 'concluido');
 const linhas = new Map();   // nome do vídeo -> elementos da linha
 
 // Conversa com o programa (preload.cjs).
@@ -69,10 +72,11 @@ function desenharLote() {
   $('modelo-info').textContent = !m ? 'Cadastre uma modelo na aba Modelos.'
     : !m.foto ? 'Falta a foto desta modelo.' : m.descricao ? 'Foto e descrição prontas.' : 'Sem descrição: só a foto será usada.';
 
+  const lista = visiveis();
   for (const [nome, linha] of linhas) {
-    if (!dados.videos.some((v) => v.nome === nome)) { linha.tr.remove(); linhas.delete(nome); marcados.delete(nome); }
+    if (!lista.some((v) => v.nome === nome)) { linha.tr.remove(); linhas.delete(nome); marcados.delete(nome); }
   }
-  dados.videos.forEach((v) => {
+  lista.forEach((v) => {
     const linha = linhas.get(v.nome) || criarLinha(v);
     linha.caixa.checked = marcados.has(v.nome);
     linha.duracao.textContent = v.erro ? '—' : v.corte ? `${v.duracao}s (cortado de ${v.total.toFixed(1)}s)` : `${v.duracao}s`;
@@ -92,7 +96,17 @@ function desenharLote() {
     linha.buscar.hidden = v.status !== 'enviado';
     linha.remover.disabled = v.status === 'fila';
   });
-  $('vazio').hidden = dados.videos.length > 0;
+  // Mantém a ordem da lista (linhas que voltaram a aparecer entram no lugar certo), sem mexer se já está certa.
+  const atual = [...$('linhas').children];
+  const certa = lista.map((v) => linhas.get(v.nome).tr);
+  if (atual.length !== certa.length || atual.some((tr, i) => tr !== certa[i])) $('linhas').append(...certa);
+  const concluidos = dados.videos.filter((v) => v.status === 'concluido').length;
+  $('filtro-concluidos').hidden = concluidos === 0;
+  $('mostrar-concluidos').checked = mostrarConcluidos;
+  $('rotulo-concluidos').textContent = `Mostrar concluídos (${concluidos})`;
+  $('vazio').hidden = lista.length > 0;
+  $('vazio').textContent = dados.videos.length === 0 ? 'Adicione vídeos para começar.'
+    : 'Todos os vídeos já foram gerados com esta modelo. Envie vídeos novos ou marque "Mostrar concluídos".';
   $('parar').hidden = dados.fila.total === 0;
   desenharResumo();
 }
@@ -105,9 +119,10 @@ function desenharResumo() {
   const fila = dados.fila.total ? ` · Na fila geral: ${dados.fila.total} (${dados.fila.ativos} gerando)` : '';
   $('resumo').textContent = (n ? `${n} vídeo(s) para gerar` : 'Nenhum vídeo selecionado para gerar') + fila;
   $('gerar').disabled = !n || !dados.modelos.find((m) => m.nome === modelo)?.foto;
-  $('verificar').disabled = !modelo || dados.videos.length === 0;
+  const lista = visiveis();
+  $('verificar').disabled = !modelo || lista.length === 0;
   $('verificar').textContent = marcados.size ? 'Verificar selecionados' : 'Verificar lote';
-  $('todos').checked = dados.videos.length > 0 && marcados.size === dados.videos.length;
+  $('todos').checked = lista.length > 0 && lista.every((v) => marcados.has(v.nome));
 }
 
 function criarLinha(v) {
@@ -254,8 +269,8 @@ function cartaoDeVideo(i) {
 async function rodarVerificacao(novo) {
   if (novo) {
     // Sem seleção, confere todos os vídeos da lista.
-    const marcadosAgora = dados.videos.filter((v) => marcados.has(v.nome)).map((v) => v.nome);
-    videosVerificados = marcadosAgora.length ? marcadosAgora : dados.videos.map((v) => v.nome);
+    const marcadosAgora = visiveis().filter((v) => marcados.has(v.nome)).map((v) => v.nome);
+    videosVerificados = marcadosAgora.length ? marcadosAgora : visiveis().map((v) => v.nome);
     $('verificacao-corpo').replaceChildren(el('p', { className: 'apagado', textContent: 'Conferindo (consulta o saldo e os preços e tira quadros de cada vídeo, pode levar alguns segundos)...' }));
     $('verificacao-gerar').disabled = true;
     $('verificacao').showModal();
@@ -329,7 +344,12 @@ $('situacao-fechar').onclick = () => $('situacao').close();
 $('parar').onclick = agir(async () => { await chamar('parar', {}); await atualizar(); });
 $('pasta').onclick = agir(async () => { await chamar('abrir-pasta', { modelo }); });
 $('todos').onchange = () => {
-  dados.videos.forEach((v) => ($('todos').checked ? marcados.add(v.nome) : marcados.delete(v.nome)));
+  visiveis().forEach((v) => ($('todos').checked ? marcados.add(v.nome) : marcados.delete(v.nome)));
+  desenharLote();
+};
+$('mostrar-concluidos').onchange = () => {
+  mostrarConcluidos = $('mostrar-concluidos').checked;
+  localStorage.setItem('mostrarConcluidos', mostrarConcluidos ? '1' : '0');
   desenharLote();
 };
 $('modelo').onchange = agir(async () => { modelo = $('modelo').value; marcados.clear(); await atualizar(); });
