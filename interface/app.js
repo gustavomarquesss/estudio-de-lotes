@@ -5,9 +5,11 @@ let modelo = null;          // modelo do lote
 let editando = null;        // modelo aberta na aba Modelos
 let formAberto = '';        // evita que a atualização apague o que está sendo digitado
 const marcados = new Set();
-// Vídeos já gerados com a modelo escolhida ficam ocultos da lista; esta opção os mostra de volta.
-let mostrarConcluidos = localStorage.getItem('mostrarConcluidos') === '1';
-const visiveis = () => dados.videos.filter((v) => mostrarConcluidos || v.status !== 'concluido');
+// Vídeos já gerados (com qualquer modelo) saem de "Para gerar" e ficam na sub-aba "Concluídos".
+let subaba = 'gerar';
+const concluido = (v) => v.status === 'concluido' || (v.status === 'novo' && v.feitos.length > 0 && !v.reativado);
+const visiveis = () => dados.videos.filter((v) => !concluido(v));
+const doConcluidos = () => dados.videos.filter(concluido);
 const linhas = new Map();   // nome do vídeo -> elementos da linha
 
 // Conversa com o programa (preload.cjs).
@@ -100,15 +102,74 @@ function desenharLote() {
   const atual = [...$('linhas').children];
   const certa = lista.map((v) => linhas.get(v.nome).tr);
   if (atual.length !== certa.length || atual.some((tr, i) => tr !== certa[i])) $('linhas').append(...certa);
-  const concluidos = dados.videos.filter((v) => v.status === 'concluido').length;
-  $('filtro-concluidos').hidden = concluidos === 0;
-  $('mostrar-concluidos').checked = mostrarConcluidos;
-  $('rotulo-concluidos').textContent = `Mostrar concluídos (${concluidos})`;
-  $('vazio').hidden = lista.length > 0;
+  const feitos = doConcluidos();
+  $('sub-gerar').textContent = `Para gerar (${lista.length})`;
+  $('sub-concluidos').textContent = `Concluídos (${feitos.length})`;
+  $('vazio').hidden = subaba !== 'gerar' || lista.length > 0;
   $('vazio').textContent = dados.videos.length === 0 ? 'Adicione vídeos para começar.'
-    : 'Todos os vídeos já foram gerados com esta modelo. Envie vídeos novos ou marque "Mostrar concluídos".';
+    : 'Todos os vídeos já foram gerados. Envie vídeos novos ou veja a sub-aba Concluídos.';
+  desenharConcluidos(feitos);
   $('parar').hidden = dados.fila.total === 0;
   desenharResumo();
+}
+
+function trocarSubaba(nova) {
+  subaba = nova;
+  desenharLote();
+}
+$('sub-gerar').onclick = () => trocarSubaba('gerar');
+$('sub-concluidos').onclick = () => trocarSubaba('concluidos');
+
+let concluidosDesenhados = '';
+function desenharConcluidos(feitos) {
+  const naGerar = subaba === 'gerar';
+  $('caixa-lote').hidden = !naGerar;
+  $('caixa-concluidos').hidden = naGerar || feitos.length === 0;
+  $('vazio-concluidos').hidden = naGerar || feitos.length > 0;
+  for (const [id, ativa] of [['sub-gerar', naGerar], ['sub-concluidos', !naGerar]]) $(id).setAttribute('aria-selected', String(ativa));
+  for (const id of ['resumo', 'verificar', 'gerar']) $(id).hidden = !naGerar;
+  const chave = JSON.stringify([modelo, feitos.map((v) => [v.nome, v.status, v.duracao, v.feitos, v.reativado])]);
+  if (chave === concluidosDesenhados) return;
+  concluidosDesenhados = chave;
+  $('linhas-concluidos').replaceChildren(...feitos.map((v) => {
+    const nome = el('button', { className: 'botao secundario pequeno', textContent: v.nome, title: 'Assistir o original' });
+    nome.onclick = () => assistir(`midia/video?arquivo=${encodeURIComponent(v.nome)}`);
+    const resultados = v.feitos.map((f) => {
+      const b = el('button', { className: 'botao pequeno', textContent: `Ver · ${f.modelo}`, title: `Assistir o resultado com ${f.modelo}` });
+      b.onclick = () => assistir(`midia/saida?modelo=${encodeURIComponent(f.modelo)}&arquivo=${encodeURIComponent(f.arquivo)}`);
+      return b;
+    });
+    const acoes = [];
+    if (v.status === 'concluido') {
+      const limpar = el('button', { className: 'botao secundario pequeno', textContent: 'Excluir resultado' });
+      limpar.onclick = agir(async () => {
+        const ok = await perguntar({ titulo: 'Excluir resultado', botao: 'Excluir', perigo: true, texto: `O resultado de "${v.nome}" com a modelo "${modelo}" vai para a pasta lixeira e o vídeo volta para "Para gerar".` });
+        if (!ok) return;
+        await chamar('excluir-resultado', { modelo, video: v.nome });
+        await atualizar();
+      });
+      acoes.push(limpar);
+    } else {
+      const de_novo = el('button', { className: 'botao secundario pequeno', textContent: `Gerar com ${modelo}`, title: 'Volta para "Para gerar" com a modelo escolhida' });
+      de_novo.onclick = agir(async () => {
+        await chamar('reativar-video', { modelo, video: v.nome });
+        marcados.add(v.nome);
+        await atualizar();
+        trocarSubaba('gerar');
+      });
+      acoes.push(de_novo);
+    }
+    const remover = el('button', { className: 'botao perigo pequeno', textContent: 'Excluir vídeo' });
+    remover.onclick = agir(async () => {
+      const ok = await perguntar({ titulo: 'Excluir vídeo', botao: 'Excluir', perigo: true, texto: `"${v.nome}" e as anotações dele vão para a pasta lixeira. Os resultados já gerados continuam nas pastas das modelos.` });
+      if (!ok) return;
+      await chamar('remover-video', { video: v.nome });
+      await atualizar();
+    });
+    acoes.push(remover);
+    return el('tr', {}, el('td', { className: 'nome' }, nome), el('td', {}, v.erro ? '—' : `${v.duracao}s`),
+      el('td', {}, el('div', { className: 'acoes' }, ...resultados)), el('td', {}, el('div', { className: 'acoes' }, ...acoes)));
+  }));
 }
 
 function selecionaveis() {
@@ -345,11 +406,6 @@ $('parar').onclick = agir(async () => { await chamar('parar', {}); await atualiz
 $('pasta').onclick = agir(async () => { await chamar('abrir-pasta', { modelo }); });
 $('todos').onchange = () => {
   visiveis().forEach((v) => ($('todos').checked ? marcados.add(v.nome) : marcados.delete(v.nome)));
-  desenharLote();
-};
-$('mostrar-concluidos').onchange = () => {
-  mostrarConcluidos = $('mostrar-concluidos').checked;
-  localStorage.setItem('mostrarConcluidos', mostrarConcluidos ? '1' : '0');
   desenharLote();
 };
 $('modelo').onchange = agir(async () => { modelo = $('modelo').value; marcados.clear(); await atualizar(); });

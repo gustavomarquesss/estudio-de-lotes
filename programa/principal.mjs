@@ -124,12 +124,24 @@ function nomeLivre(nome) {
   return base + ext.toLowerCase();
 }
 
+// Nomes das modelos que já concluíram este vídeo.
+const modelosConcluidas = (video) => listarModelos().filter((m) => lerRegistro(m.nome)[video]?.status === 'concluido').map((m) => m.nome);
+
 // ---------- ações da tela ----------
 const acoes = {
   async estado({ modelo } = {}) {
     const modelos = listarModelos();
     const escolhida = modelos.find((m) => m.nome === modelo)?.nome || modelos[0]?.nome || null;
     const registro = escolhida ? lerRegistro(escolhida) : {};
+    // Resultados prontos de cada vídeo, com qualquer modelo (para a sub-aba Concluídos).
+    const feitos = new Map();
+    for (const m of modelos) {
+      for (const [video, r] of Object.entries(lerRegistro(m.nome))) {
+        if (r.status !== 'concluido' || !r.arquivo || !existsSync(r.arquivo)) continue;
+        if (!feitos.has(video)) feitos.set(video, []);
+        feitos.get(video).push({ modelo: m.nome, arquivo: basename(r.arquivo) });
+      }
+    }
     const videos = [];
     for (const video of listarVideos()) {
       const item = escolhida ? naFila(escolhida, video) : null;
@@ -140,6 +152,8 @@ const acoes = {
         status: item ? 'fila' : r?.status || 'novo',
         mensagem: item ? item.mensagem || (item.ativo ? 'preparando' : 'na fila') : r?.erro || '',
         arquivo: r?.arquivo && existsSync(r.arquivo) ? basename(r.arquivo) : null,
+        feitos: feitos.get(video) || [],
+        reativado: Boolean(r?.reativado),
       });
     }
     return {
@@ -215,7 +229,20 @@ const acoes = {
     if (r.status === 'enviado') throw new Error('Esse vídeo ainda está sendo gerado.');
     if (r.arquivo && existsSync(r.arquivo)) paraLixeira(r.arquivo, 'resultados', modelo);
     delete registro[video];
+    // Se o vídeo já foi gerado com outra modelo, ele não volta sozinho para "Para gerar": marca para voltar.
+    if (modelosConcluidas(video).some((m) => m !== modelo)) registro[video] = { status: 'novo', reativado: true, atualizado: new Date().toISOString() };
     salvarRegistro(modelo, registro);
+    return {};
+  },
+  // Traz de volta para "Para gerar" um vídeo que já foi gerado com outra modelo.
+  async 'reativar-video'({ modelo, video }) {
+    modeloValido(modelo);
+    videoValido(video);
+    if (naFila(modelo, video)) throw new Error('Esse vídeo está na fila.');
+    const r = lerRegistro(modelo)[video];
+    if (r?.status === 'concluido') throw new Error('Esse vídeo já tem resultado com esta modelo.');
+    if (r && r.status !== 'novo') throw new Error('Esse vídeo já tem um envio com esta modelo.');
+    anotar(modelo, video, { status: 'novo', reativado: true });
     return {};
   },
   async 'salvar-modelo'({ nome, descricao, prompt, tatuagem }) {

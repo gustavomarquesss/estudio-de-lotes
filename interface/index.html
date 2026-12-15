@@ -40,7 +40,11 @@
     <div class="coluna">
       <section class="cartao">
         <h2>3 · Lote</h2>
-        <div class="tabela-caixa">
+        <div class="subabas" role="tablist">
+          <button id="sub-gerar" class="subaba" role="tab" aria-selected="true"></button>
+          <button id="sub-concluidos" class="subaba" role="tab" aria-selected="false"></button>
+        </div>
+        <div class="tabela-caixa" id="caixa-lote">
           <table>
             <thead>
               <tr>
@@ -52,10 +56,16 @@
           </table>
         </div>
         <p id="vazio" class="apagado">Adicione vídeos para começar.</p>
+        <div class="tabela-caixa" id="caixa-concluidos" hidden>
+          <table>
+            <thead><tr><th>Vídeo</th><th>Duração</th><th>Resultados</th><th></th></tr></thead>
+            <tbody id="linhas-concluidos"></tbody>
+          </table>
+        </div>
+        <p id="vazio-concluidos" class="apagado" hidden>Nenhum vídeo concluído ainda.</p>
         <div class="barra">
           <span id="resumo">Nenhum vídeo selecionado.</span>
           <span class="espaco"></span>
-          <label id="filtro-concluidos" class="linha" hidden><input id="mostrar-concluidos" type="checkbox"> <span id="rotulo-concluidos"></span></label>
           <button id="status-lote" class="botao secundario">Status do lote</button>
           <button id="pasta" class="botao secundario">Abrir pasta dos resultados</button>
           <button id="parar" class="botao secundario" hidden>Parar fila</button>

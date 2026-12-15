@@ -104,3 +104,8 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
 .video-card label { display: grid; gap: 4px; color: var(--muted); font-size: 12px; }
 .video-card input.alvo { width: 100%; min-width: 0; }
 .video-card summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+
+.subabas { display: flex; gap: 6px; border-bottom: 1px solid var(--border); }
+.subaba { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--muted); font: inherit; padding: 6px 12px; cursor: pointer; }
+.subaba:hover { color: var(--text); }
+.subaba[aria-selected='true'] { border-bottom-color: var(--accent); color: var(--text); }
