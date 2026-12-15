@@ -51,19 +51,33 @@ export function gravar(p, texto) {
 function json(texto) { try { return JSON.parse(texto); } catch { return null; } }
 const primeiro = (v) => (Array.isArray(v) ? v[0] : v);
 
-function rodar(comando, args) {
+function rodar(comando, args, envExtra = {}) {
   return new Promise((resolve) => {
     // Dentro do programa, process.execPath é o executável dele: esta variável faz rodar como Node.
-    const env = process.versions.electron ? { ...process.env, ELECTRON_RUN_AS_NODE: '1' } : process.env;
+    const env = { ...process.env, ...envExtra, ...(process.versions.electron && comando === process.execPath ? { ELECTRON_RUN_AS_NODE: '1' } : {}) };
     execFile(comando, args, { encoding: 'utf8', maxBuffer: 20e6, windowsHide: true, env }, (e, stdout, stderr) => {
       resolve({ ok: !e, saida: (stdout || '').trim(), erro: (stderr || String(e || '')).trim() });
     });
   });
 }
 export const cliInstalado = () => existsSync(caminhoDoCli());
-export const cli = (...a) => (cliInstalado()
-  ? rodar(process.execPath, [caminhoDoCli(), ...a])
-  : Promise.resolve({ ok: false, saida: '', erro: 'CLI da Higgsfield não encontrado' }));
+// O script do CLI só repassa o comando para o executável nativo (vendor/hf) sem escondê-lo, o que faz uma
+// janela de terminal piscar no Windows a cada chamada. Chamando o executável direto, ele fica escondido.
+function executavelDoCli() {
+  if (process.env.HIGGSFIELD_BIN) return '';
+  const vendor = join(dirname(caminhoDoCli()), '..', 'vendor');
+  const exe = join(vendor, process.platform === 'win32' ? 'hf.exe' : 'hf');
+  return existsSync(exe) ? exe : '';
+}
+export function cli(...a) {
+  if (!cliInstalado()) return Promise.resolve({ ok: false, saida: '', erro: 'CLI da Higgsfield não encontrado' });
+  const exe = executavelDoCli();
+  if (exe) {
+    const meta = json(ler(join(dirname(exe), 'install.json')));
+    return rodar(exe, a, { HIGGSFIELD_INSTALL_METHOD: 'npm', HIGGSFIELD_PACKAGE_MANAGER: meta?.package_manager || 'npm' });
+  }
+  return rodar(process.execPath, [caminhoDoCli(), ...a]);
+}
 // Programas externos de que o lote depende (consulta grátis).
 export async function ferramentas() {
   const [ffmpeg, ffprobe] = await Promise.all([rodar('ffmpeg', ['-version']), rodar('ffprobe', ['-version'])]);
