@@ -10,7 +10,7 @@ Não usa Claude, ChatGPT nem outra IA de chat para funcionar. Quem gera os víde
 - **Gerar lote:** vídeos em fila com várias gerações ao mesmo tempo, corte automático até 14 s, início do trecho, "quem trocar" por vídeo, custo estimado antes de confirmar, retomada do que já foi enviado sem cobrar de novo.
 - **Verificar lote:** confere foto, descrição, ffmpeg, login, saldo, duração, cortes, custo e o prompt final; mostra 4 quadros de cada vídeo e deixa corrigir "Quem trocar" quando há mais de uma pessoa. Não envia nada nem gasta créditos.
 - **Status do lote:** resumo de todas as modelos, fila e previsão.
-- **Análise por IA (opcional):** com a sua chave da OpenAI ou da Anthropic, a IA olha os quadros e sugere "Quem trocar" nos vídeos com mais de uma pessoa. Os quadros (imagens pequenas, nunca o vídeo inteiro) vão para o serviço escolhido. A chave fica cifrada pelo sistema (Chaveiro do Mac, DPAPI no Windows), fora da pasta do projeto.
+- **Chave de IA (opcional, aba Configurações):** com a chave de API da OpenAI (ChatGPT) ou da Anthropic (Claude), a IA olha os quadros e sugere "Quem trocar" nos vídeos com mais de uma pessoa, e traduz para inglês o "Quem trocar" escrito em português. Os quadros (imagens pequenas, nunca o vídeo inteiro) vão para o serviço escolhido. A chave fica cifrada pelo sistema (Chaveiro do Mac, DPAPI no Windows), fora da pasta do projeto.
 - Tudo que se exclui vai para a pasta `lixeira`, de onde dá para recuperar.
 
 ## Requisitos
@@ -27,6 +27,10 @@ Não usa Claude, ChatGPT nem outra IA de chat para funcionar. Quem gera os víde
 3. O instalador confere Node, ffmpeg (Homebrew), CLI e login, instala o Electron e cria o app **Estúdio de Lotes** em `~/Applications`.
 
 Se o app não abrir, use `Abrir.command`.
+
+## Atualizar
+
+No Mac, feche o programa e rode `Atualizar.command` (botão direito > Abrir). Ele baixa a versão nova e troca só o código; modelos, vídeos, resultados, prompt padrão e ajustes ficam como estão. No Windows: `git pull` (ou baixe o ZIP de novo) e rode `npm install` dentro de `programa`.
 
 ## Instalar no Windows
 

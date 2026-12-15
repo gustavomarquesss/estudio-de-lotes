@@ -116,7 +116,7 @@ function criarLinha(v) {
   const renomear = el('button', { className: 'botao secundario pequeno', textContent: '✎', title: 'Renomear o vídeo', ariaLabel: `Renomear ${v.nome}` });
   const duracao = el('td');
   const inicio = el('input', { type: 'text', className: 'inicio', placeholder: '0', ariaLabel: `Início de ${v.nome}` });
-  const alvo = el('input', { type: 'text', className: 'alvo', placeholder: 'the main person', ariaLabel: `Quem trocar em ${v.nome}` });
+  const alvo = el('input', { type: 'text', className: 'alvo', placeholder: 'a pessoa principal', ariaLabel: `Quem trocar em ${v.nome}` });
   const etiqueta = el('span', { className: 'etiqueta' });
   const detalhe = el('div', { className: 'apagado' });
   const ver = el('button', { className: 'botao pequeno', textContent: 'Ver resultado' });
@@ -242,7 +242,7 @@ function cartaoDeVideo(i) {
       ? [i.duracao ? `${i.duracao}s` : '', i.custo === null ? 'custo ?' : `${i.custo} créditos`, i.corte ? (i.inicio > 0 ? `corte a partir de ${i.inicio}s` : `cortado em ${i.duracao}s (tem ${i.total.toFixed(1)}s)`) : ''].filter(Boolean).join(' · ')
       : `não vai gerar: ${i.motivo}` }));
   if (!i.vai) { cab.lastChild.className = i.problema ? 'erro-texto' : 'apagado'; return el('div', { className: 'video-card' }, cab); }
-  const alvo = el('input', { type: 'text', className: 'alvo', value: i.alvo, placeholder: 'the main person', ariaLabel: `Quem trocar em ${i.video}` });
+  const alvo = el('input', { type: 'text', className: 'alvo', value: i.alvo, placeholder: 'a pessoa principal', ariaLabel: `Quem trocar em ${i.video}` });
   alvo.onchange = agir(async () => {
     await chamar('salvar-video', { video: i.video, alvo: alvo.value, inicio: i.inicio || '' });
     await rodarVerificacao(false);
@@ -250,7 +250,8 @@ function cartaoDeVideo(i) {
   });
   return el('div', { className: 'video-card' }, cab, ...notaIa,
     i.amostra ? el('img', { className: 'amostra', src: `midia/amostra?arquivo=${encodeURIComponent(i.amostra)}`, alt: `Quadros de ${i.video}` }) : el('p', { className: 'apagado', textContent: 'Sem quadros para conferir.' }),
-    el('label', {}, 'Quem trocar (em inglês, vazio = a pessoa principal)', alvo),
+    el('label', {}, 'Quem trocar (pode escrever em português; vazio = a pessoa principal)', alvo),
+    ...(i.alvoEn ? [el('p', { className: 'apagado', textContent: `Vai no prompt como: ${i.alvoEn}` })] : []),
     ...(i.prompt ? [el('details', {}, el('summary', { textContent: 'Ver o prompt deste vídeo' }), el('pre', { textContent: i.prompt }))] : []));
 }
 
@@ -279,11 +280,11 @@ async function rodarVerificacao(novo) {
       `Tatuagem: ${m.tatuagem ? 'marcada (mantém as tatuagens da foto)' : 'não marcada'}${m.promptProprio ? ' · usa prompt próprio' : ' · usa o prompt padrão'}`,
       `Configuração: ${r.config.modeloVideo}, ${r.config.resolucao}, áudio ${r.config.audio ? 'ligado' : 'desligado'}`,
       r.ia.ativa ? `Análise por IA (${r.ia.provedor}, ${r.ia.modelo}): ${r.ia.analisados} vídeo(s) analisados, ${r.ia.comVarias} com mais de uma pessoa${r.ia.aplicados ? `, ${r.ia.aplicados} com "Quem trocar" preenchido` : ''}`
-        : 'Análise por IA desligada (ative em Prompt e ajustes para detectar vídeos com mais de uma pessoa)',
+        : 'Análise por IA desligada (ative em Configurações para detectar vídeos com mais de uma pessoa)',
       `Higgsfield: ${r.ferramentas.cli ? 'CLI instalado' : 'CLI ausente'} · ffmpeg ${r.ferramentas.ffmpeg && r.ferramentas.ffprobe ? 'ok' : 'ausente'} · saldo ${r.saldo ?? 'indisponível'}`,
     ])),
     secao(`Revisão dos vídeos (${r.itens.length})`,
-      el('p', { className: 'apagado', textContent: 'Confira os quadros de cada vídeo. Se aparecer mais de uma pessoa, escreva em "Quem trocar" qual delas deve ser substituída, por exemplo: the man with short dark hair (not the woman with blue hair). A alteração é salva na hora e vale só para esse vídeo.' }),
+      el('p', { className: 'apagado', textContent: 'Confira os quadros de cada vídeo. Se aparecer mais de uma pessoa, escreva em "Quem trocar" qual delas deve ser substituída, por exemplo: o homem de cabelo escuro curto, não a mulher de cabelo azul. Pode escrever em português (a IA, se ligada, traduz). A alteração é salva na hora e vale só para esse vídeo.' }),
       ...r.itens.map(cartaoDeVideo)));
   $('verificacao-gerar').disabled = !r.ok;
   $('verificacao').scrollTop = topo;

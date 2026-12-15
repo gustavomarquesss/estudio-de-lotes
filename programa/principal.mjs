@@ -6,9 +6,9 @@ import { copyFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, parse } from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import { PROVEDORES, analisarAmostra, estadoIa, removerChaveIa, salvarIa, testarIa } from './ia.mjs';
+import { PROVEDORES, analisarAmostra, estadoIa, removerChaveIa, salvarIa, testarIa, traduzir } from './ia.mjs';
 import {
-  IMAGENS, PASTA, RAIZ, VIDEOS, amostras, anotar, estimar, ferramentas, fotoDe, gravar, ler, lerConfig, lerRegistro,
+  IMAGENS, PASTA, RAIZ, VIDEOS, amostras, anotar, estimar, ferramentas, fotoDe, gravar, gravarTraducao, pareceIngles, ler, lerConfig, lerRegistro,
   listarModelos, listarVideos, marcarTatuagem, montarPrompt, planejar, processar, saldo, salvarConfig, salvarRegistro, travar,
 } from '../nucleo.mjs';
 
@@ -158,6 +158,22 @@ async function analisarComIa(itens, avisos) {
   return resumo;
 }
 
+// "Quem trocar" pode ser escrito em português: com a IA ligada, a tradução fica guardada ao lado do vídeo
+// e é ela que vai no prompt. Sem IA, o texto segue como foi escrito.
+async function garantirTraducao(video) {
+  const plano = await planejar(video);
+  if (!plano.alvo || pareceIngles(plano.alvo) || plano.alvoPrompt !== plano.alvo) return { en: plano.alvoPrompt, traduzido: plano.alvoPrompt !== plano.alvo };
+  const { provedor, temChave } = estadoIa();
+  if (!provedor || !temChave) return { en: plano.alvo, semIa: true };
+  try {
+    const en = await traduzir(plano.alvo);
+    gravarTraducao(video, plano.alvo, en);
+    return { en, traduzido: true };
+  } catch (e) {
+    return { en: plano.alvo, erro: e.message };
+  }
+}
+
 // ---------- ações da tela ----------
 const acoes = {
   async estado({ modelo } = {}) {
@@ -227,7 +243,7 @@ const acoes = {
     usados.delete(antigo.toLowerCase());
     if (usados.has(base.toLowerCase())) throw new Error('Esse nome já é de outro vídeo ou de um resultado anterior.');
     const novoNome = base + ext;
-    for (const [de, para] of [[video, novoNome], [`${antigo}.txt`, `${base}.txt`], [`${antigo}.inicio.txt`, `${base}.inicio.txt`]]) {
+    for (const [de, para] of [[video, novoNome], [`${antigo}.txt`, `${base}.txt`], [`${antigo}.inicio.txt`, `${base}.inicio.txt`], [`${antigo}.en.json`, `${base}.en.json`]]) {
       if (existsSync(join(PASTA.videos, de))) renameSync(join(PASTA.videos, de), join(PASTA.videos, para));
     }
     // O histórico de cada modelo acompanha o novo nome.
@@ -295,7 +311,7 @@ const acoes = {
   async 'remover-video'({ video }) {
     videoValido(video);
     if (naFilaDe('video', video)) throw new Error('Esse vídeo está na fila.');
-    for (const arquivo of [video, parse(video).name + '.txt', parse(video).name + '.inicio.txt']) {
+    for (const arquivo of [video, parse(video).name + '.txt', parse(video).name + '.inicio.txt', parse(video).name + '.en.json']) {
       if (existsSync(join(PASTA.videos, arquivo))) paraLixeira(join(PASTA.videos, arquivo), 'videos');
     }
     return {};
@@ -364,10 +380,14 @@ const acoes = {
     const aGerar = itens.filter((i) => i.vai);
     const ia = await analisarComIa(aGerar, avisos);
     for (const item of aGerar) {
+      const t = await garantirTraducao(item.video);
+      item.alvoEn = t.traduzido ? t.en : '';
+      if (t.semIa) avisos.push(`${item.video}: "Quem trocar" parece estar em português. Ligue a IA em Configurações para traduzir sozinha, ou escreva em inglês.`);
+      if (t.erro) avisos.push(`${item.video}: não consegui traduzir "Quem trocar" (${t.erro}); será enviado como está.`);
       item.aviso = [item.avisoCorte, item.alvo ? '' : 'sem "quem trocar": será a pessoa principal'].filter(Boolean).join('; ');
       delete item.avisoCorte;
       if (m.foto) {
-        try { item.prompt = montarPrompt(modelo, item.alvo); } catch (e) { problemas.push(`Prompt: ${e.message}`); }
+        try { item.prompt = montarPrompt(modelo, item.alvoEn || item.alvo); } catch (e) { problemas.push(`Prompt: ${e.message}`); }
       }
     }
     if (!aGerar.length && !itens.some((i) => i.problema)) avisos.push('Nenhum destes vídeos precisa ser gerado agora.');
@@ -424,6 +444,7 @@ const acoes = {
       if (naFila(modelo, video)) continue;
       // Concluído ou sem confirmação só reenvia quando pedido; já enviado só é acompanhado.
       if (['concluido', 'incerto', 'enviando'].includes(antes) && !refazer) continue;
+      if (antes !== 'enviado') await garantirTraducao(video);
       fila.push({ modelo, video, refazer: Boolean(refazer) && antes !== 'enviado' });
       novos++;
     }

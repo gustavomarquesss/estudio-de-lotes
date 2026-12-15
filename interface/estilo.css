@@ -19,11 +19,12 @@ p { margin: 0; }
 .aviso { padding: 8px 20px; background: rgba(251, 191, 36, 0.12); color: var(--warning); }
 
 .tela { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 20px; padding: 20px; align-items: start; }
+.tela.unica { grid-template-columns: minmax(0, 1fr); }
 .coluna { display: grid; gap: 20px; align-content: start; }
 .cartao { display: grid; gap: 12px; padding: 20px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
 .apagado { color: var(--muted); font-size: 12px; }
 
-input[type='text'], select, textarea { width: 100%; padding: 8px 10px; background: var(--surface-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; font: inherit; }
+input[type='text'], input[type='password'], select, textarea { width: 100%; padding: 8px 10px; background: var(--surface-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; font: inherit; }
 textarea { resize: vertical; }
 input[type='checkbox'] { width: 16px; height: 16px; accent-color: var(--accent); }
 input[type='file'] { position: absolute; width: 1px; height: 1px; opacity: 0; }
