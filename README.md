@@ -7,7 +7,7 @@ Não usa Claude, ChatGPT nem outra IA, e não precisa de chave de API. Quem gera
 ## O que tem
 
 - **Modelos:** foto ou prancha, descrição da aparência, opção "tem tatuagem" (ajusta o prompt sozinha), renomear e excluir.
-- **Gerar lote:** vídeos em fila com várias gerações ao mesmo tempo, corte automático até 14 s, início do trecho, "quem trocar" por vídeo, custo estimado antes de confirmar, retomada do que já foi enviado sem cobrar de novo.
+- **Gerar lote:** vídeos em fila com várias gerações ao mesmo tempo, corte automático até 15 s, início do trecho, "quem trocar" por vídeo, custo estimado antes de confirmar, retomada do que já foi enviado sem cobrar de novo.
 - **Verificar lote:** confere foto, descrição, ffmpeg, login, saldo, duração, cortes, custo e o prompt final; mostra 4 quadros de cada vídeo e deixa preencher "Quem trocar" quando há mais de uma pessoa. Não envia nada nem gasta créditos.
 - **Status do lote:** resumo de todas as modelos, fila e previsão.
 - Tudo que se exclui vai para a pasta `lixeira`, de onde dá para recuperar.

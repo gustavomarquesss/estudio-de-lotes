@@ -144,6 +144,9 @@ async function segundos(arquivo) {
   return duracoes.get(chave);
 }
 
+// Tamanho máximo do trecho enviado (limite de 15 s do vídeo de referência). Acima disso o vídeo é cortado.
+export const MAX_SEGUNDOS = 15;
+
 // O que será enviado de um vídeo: trecho, duração e quem trocar.
 export async function planejar(video) {
   const base = parse(video).name;
@@ -155,7 +158,7 @@ export async function planejar(video) {
   if (!(inicio >= 0)) return { ...comum, erro: 'o arquivo .inicio.txt precisa ter só um número de segundos' };
   const s = total - inicio;
   if (!(s >= 5)) return { ...comum, erro: `precisa de pelo menos 5 segundos a partir do início (tem ${Number.isFinite(s) ? Math.max(0, s).toFixed(1) : '?'})` };
-  return { ...comum, corte: inicio > 0 || s > 14.1, duracao: Math.min(14, Math.ceil(s - 0.000001)) };
+  return { ...comum, corte: inicio > 0 || s > MAX_SEGUNDOS, duracao: Math.min(MAX_SEGUNDOS, Math.ceil(s - 0.000001)) };
 }
 
 // Folha com 4 quadros do trecho que será enviado, para conferir quantas pessoas aparecem.
@@ -249,11 +252,11 @@ function livre(pasta, base) {
   return destino;
 }
 
-// Gera uma cópia cortada (até 14s). O vídeo original não é alterado.
+// Gera uma cópia cortada (até MAX_SEGUNDOS). O vídeo original não é alterado.
 async function cortar(modelo, video, inicio) {
   mkdirSync(PASTA.cortes, { recursive: true });
   const destino = join(PASTA.cortes, `${modelo}__${parse(video).name}.mp4`);
-  const r = await rodar('ffmpeg', ['-y', '-v', 'error', '-ss', String(inicio), '-i', join(PASTA.videos, video), '-t', '14',
+  const r = await rodar('ffmpeg', ['-y', '-v', 'error', '-ss', String(inicio), '-i', join(PASTA.videos, video), '-t', String(MAX_SEGUNDOS),
     '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2', '-c:v', 'libx264', '-crf', '18', '-pix_fmt', 'yuv420p',
     '-c:a', 'aac', '-movflags', '+faststart', destino]);
   if (!r.ok) throw new Error(`não consegui cortar o vídeo (${r.erro})`);
