@@ -300,9 +300,12 @@ async function baixar(url, destino) {
   renameSync(destino + '.part', destino);
 }
 
+// Segundos de espera antes de cada nova tentativa quando o envio do arquivo falha.
+export const ESPERAS_ENVIO = [30, 60, 120];
+
 /**
  * Envia (GASTA CRÉDITOS) ou retoma um vídeo e baixa o resultado.
- * Devolve { resultado: 'concluido' | 'falhou' | 'pendente' | 'pausar' | 'esperar', mensagem }.
+ * Devolve { resultado: 'concluido' | 'falhou' | 'pendente' | 'pausar' | 'esperar' | 'reenviar', mensagem }.
  */
 export async function processar(modelo, video, avisar = () => {}) {
   const config = lerConfig();
@@ -332,6 +335,13 @@ export async function processar(modelo, video, avisar = () => {}) {
     jobId = typeof job === 'string' ? job : job?.id;
     if (!r.ok || !jobId) {
       const erro = r.erro || r.saida;
+      // O arquivo não chegou à Higgsfield: a geração nem foi criada, então tentar de novo não cobra duas vezes.
+      if (/failed to PUT media bytes/i.test(erro)) {
+        const codigo = (erro.match(/upload_url:\s*(\d{3})/) || [])[1];
+        const mensagem = `a Higgsfield não recebeu o arquivo${codigo ? ` (erro ${codigo})` : ''}. Nada foi gerado`;
+        anotar(modelo, video, { status: 'falhou', erro: mensagem });
+        return { resultado: 'reenviar', mensagem };
+      }
       // Limite de envios simultâneos: nada foi aceito, dá para tentar depois.
       if (/concurren|rate.?limit|too many|429/i.test(erro)) {
         anotar(modelo, video, { status: 'aguardando vaga', erro });

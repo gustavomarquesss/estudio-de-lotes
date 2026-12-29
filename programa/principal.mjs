@@ -7,7 +7,7 @@ import { basename, dirname, extname, join, parse } from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import {
-  IMAGENS, PASTA, RAIZ, VIDEOS, amostras, anotar, desconectar, entrar, escolherWorkspace, estimar, ferramentas, fotoDe, gravar, pareceIngles, ler, lerConfig, lerRegistro,
+  ESPERAS_ENVIO, IMAGENS, PASTA, RAIZ, VIDEOS, amostras, anotar, desconectar, entrar, escolherWorkspace, estimar, ferramentas, fotoDe, gravar, pareceIngles, ler, lerConfig, lerRegistro,
   listarModelos, listarVideos, listarWorkspaces, marcarTatuagem, montarPrompt, planejar, processar, saldo, salvarConfig, salvarRegistro, travar,
 } from '../nucleo.mjs';
 
@@ -100,6 +100,20 @@ async function executar(item) {
     r = await processar(item.modelo, item.video, (m) => { item.mensagem = m; });
   } catch (e) {
     r = { resultado: 'pausar', mensagem: e.message };
+  }
+  if (r.resultado === 'reenviar') {
+    const tentativa = item.reenvios || 0;
+    if (tentativa < ESPERAS_ENVIO.length) {
+      // Volta para a fila sem ficar ativo: os outros vídeos seguem e "Parar fila" cancela a nova tentativa.
+      const espera = ESPERAS_ENVIO[tentativa];
+      Object.assign(item, {
+        ativo: false, reenvios: tentativa + 1, naoAntes: Date.now() + espera * 1000,
+        mensagem: `${r.mensagem}. Nova tentativa em ${espera}s (${tentativa + 1} de ${ESPERAS_ENVIO.length})`,
+      });
+      andar();
+      return;
+    }
+    r.resultado = 'falhou';
   }
   if (r.resultado === 'esperar') {
     Object.assign(item, { ativo: false, naoAntes: Date.now() + 60000, mensagem: 'aguardando vaga no Higgsfield' });
