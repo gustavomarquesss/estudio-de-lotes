@@ -51,6 +51,10 @@ npx electron .
 
 Modelos, vídeos e resultados ficam nas pastas `modelos/`, `videos/` e `saidas/` (fora do Git, veja `.gitignore`).
 
+## Trocar de conta da Higgsfield
+
+Em **Configurações > Conta Higgsfield**, clique em **Desconectar conta** e depois em **Conectar conta**: o login abre no navegador. As modelos, os vídeos e os resultados ficam no computador e não mudam com a troca.
+
 ## Cuidados
 
 - Cada geração gasta créditos da sua conta Higgsfield.

@@ -60,6 +60,7 @@ async function atualizar() {
   desenharLote();
   desenharModelos();
   desenharAjustes();
+  desenharConta();
 }
 
 function desenharLote() {
@@ -510,6 +511,49 @@ function desenharAjustes() {
   $('audio').checked = dados.config.audio;
   $('prompt-padrao').value = dados.promptPadrao;
 }
+function desenharConta() {
+  const c = dados.conta;
+  const consultando = c.erro === 'consultando...';
+  const conectada = c.creditos !== null;
+  const escolher = c.workspaces.length > 0;
+  const livre = !c.trocando && !consultando;
+  $('conta-situacao').textContent = c.trocando === 'saindo' ? 'Desconectando...'
+    : c.trocando === 'entrando' ? 'Esperando o login no navegador...'
+      : c.trocando === 'preparando' ? 'Preparando a conta...'
+        : consultando ? 'Consultando a conta...'
+          : escolher ? 'Conta conectada. Escolha o workspace que vai pagar as gerações.'
+            : conectada ? c.email || 'Conta conectada'
+              : c.desconectada ? 'Nenhuma conta conectada.' : 'Não consegui consultar a conta.';
+  $('conta-detalhe').textContent = c.trocando === 'entrando' ? 'Entre com a conta que quer usar. Se o navegador entrar direto na conta antiga, saia dela em higgsfield.ai, cancele aqui e tente de novo.'
+    : !livre || escolher ? ''
+      : conectada ? [c.plano && `Plano ${c.plano}`, `${c.creditos} créditos`].filter(Boolean).join(' · ')
+        : c.desconectada ? 'O login abre no seu navegador.' : c.erro;
+  $('conta-erro').textContent = c.erroConta;
+  $('conta-erro').hidden = !c.erroConta;
+  const sel = $('conta-workspace');
+  if ([...sel.options].map((o) => o.value).join('|') !== c.workspaces.map((w) => w.id).join('|')) {
+    sel.replaceChildren(...c.workspaces.map((w) => el('option', { value: w.id, textContent: `${w.nome}${w.plano ? ` · ${w.plano}` : ''} · ${w.creditos ?? '?'} créditos` })));
+  }
+  sel.hidden = $('usar-workspace').hidden = !livre || !escolher;
+  $('conectar-conta').hidden = !livre || conectada || escolher;
+  $('cancelar-login').hidden = c.trocando !== 'entrando';
+  $('desconectar-conta').hidden = !livre || c.desconectada;
+}
+$('desconectar-conta').onclick = agir(async () => {
+  const { email, aBuscar } = dados.conta;
+  const ok = await perguntar({
+    titulo: 'Desconectar conta', botao: 'Desconectar', perigo: true,
+    texto: `${email || 'A conta atual'} será desconectada deste computador, também para o comando higgsfield no terminal. Modelos, vídeos e resultados continuam aqui.`
+      + (aBuscar ? ` Atenção: há ${aBuscar} envio(s) ainda sem resultado baixado, que só podem ser buscados com esta conta.` : ''),
+  });
+  if (!ok) return;
+  try { await chamar('desconectar-conta', {}); } finally { await atualizar(); }
+});
+$('conectar-conta').onclick = agir(async () => { await chamar('conectar-conta', {}); await atualizar(); });
+$('cancelar-login').onclick = agir(async () => { await chamar('cancelar-login', {}); await atualizar(); });
+$('usar-workspace').onclick = agir(async () => {
+  try { await chamar('escolher-workspace', { id: $('conta-workspace').value }); } finally { await atualizar(); }
+});
 function salvo(botao) {
   const texto = botao.textContent;
   botao.textContent = 'Salvo ✓';

@@ -52,13 +52,15 @@ function json(texto) { try { return JSON.parse(texto); } catch { return null; } 
 const primeiro = (v) => (Array.isArray(v) ? v[0] : v);
 
 function rodar(comando, args, envExtra = {}) {
-  return new Promise((resolve) => {
+  let filho;
+  const promessa = new Promise((resolve) => {
     // Dentro do programa, process.execPath é o executável dele: esta variável faz rodar como Node.
     const env = { ...process.env, ...envExtra, ...(process.versions.electron && comando === process.execPath ? { ELECTRON_RUN_AS_NODE: '1' } : {}) };
-    execFile(comando, args, { encoding: 'utf8', maxBuffer: 20e6, windowsHide: true, env }, (e, stdout, stderr) => {
+    filho = execFile(comando, args, { encoding: 'utf8', maxBuffer: 20e6, windowsHide: true, env }, (e, stdout, stderr) => {
       resolve({ ok: !e, saida: (stdout || '').trim(), erro: (stderr || String(e || '')).trim() });
     });
   });
+  return Object.assign(promessa, { filho });
 }
 export const cliInstalado = () => existsSync(caminhoDoCli());
 // O script do CLI só repassa o comando para o executável nativo (vendor/hf) sem escondê-lo, o que faz uma
@@ -226,10 +228,38 @@ export async function estimar(duracao) {
   return precos.get(chave);
 }
 export async function saldo() {
-  if (!cliInstalado()) return { creditos: null, erro: 'CLI da Higgsfield não encontrado' };
-  const r = await cli('account', 'status');
-  const v = Number.parseFloat((r.saida.match(/([\d.]+)\s*credits/) || [])[1]);
-  return Number.isFinite(v) ? { creditos: v, erro: '' } : { creditos: null, erro: (r.erro || r.saida).split('\n')[0] };
+  const nada = { creditos: null, email: '', plano: '', desconectada: false };
+  if (!cliInstalado()) return { ...nada, erro: 'CLI da Higgsfield não encontrado' };
+  const r = await cli('account', 'status', '--json');
+  const c = r.ok ? json(r.saida) : null;
+  if (Number.isFinite(c?.credits)) return { ...nada, creditos: c.credits, email: c.email || '', plano: c.subscription_plan_type || '', erro: '' };
+  // O erro do saldo é o mesmo sem internet e sem login; só "auth token" diz se há uma conta salva.
+  const token = await cli('auth', 'token');
+  if (!token.ok && /not authenticated/i.test(token.erro)) return { ...nada, desconectada: true, erro: 'nenhuma conta conectada' };
+  return { ...nada, erro: (r.erro || 'resposta inesperada').split('\n')[0].replace(/^Error:\s*/, '') };
+}
+
+// ---------- troca de conta ----------
+// Apaga o login salvo neste computador. O workspace também é da conta antiga: sem limpar, a conta nova usaria ele.
+export async function desconectar() {
+  for (const args of [['auth', 'logout'], ['workspace', 'unset']]) {
+    const r = await cli(...args);
+    if (!r.ok) throw new Error(`Não consegui desconectar (${(r.erro || r.saida).split('\n')[0]}).`);
+  }
+  precos.clear();
+}
+// Abre o navegador e espera o login. A promessa traz o processo em "filho", para dar para cancelar.
+export const entrar = () => cli('auth', 'login');
+export async function listarWorkspaces() {
+  const r = await cli('workspace', 'list', '--json');
+  const lista = r.ok ? json(r.saida) : null;
+  if (!Array.isArray(lista)) throw new Error(`Não consegui consultar os workspaces da conta (${(r.erro || 'resposta inesperada').split('\n')[0]}).`);
+  return lista.map((w) => ({ id: w.id, nome: w.name || 'Pessoal', plano: w.plan_type || '', creditos: w.credits, escolhido: Boolean(w.is_selected) }));
+}
+export async function escolherWorkspace(id) {
+  const r = await cli('workspace', 'set', id);
+  if (!r.ok) throw new Error(`Não consegui escolher o workspace (${(r.erro || r.saida).split('\n')[0]}).`);
+  precos.clear();
 }
 
 // Só um processo gera por vez, para o registro não ser sobrescrito.

@@ -7,8 +7,8 @@ import { basename, dirname, extname, join, parse } from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import {
-  IMAGENS, PASTA, RAIZ, VIDEOS, amostras, anotar, estimar, ferramentas, fotoDe, gravar, pareceIngles, ler, lerConfig, lerRegistro,
-  listarModelos, listarVideos, marcarTatuagem, montarPrompt, planejar, processar, saldo, salvarConfig, salvarRegistro, travar,
+  IMAGENS, PASTA, RAIZ, VIDEOS, amostras, anotar, desconectar, entrar, escolherWorkspace, estimar, ferramentas, fotoDe, gravar, pareceIngles, ler, lerConfig, lerRegistro,
+  listarModelos, listarVideos, listarWorkspaces, marcarTatuagem, montarPrompt, planejar, processar, saldo, salvarConfig, salvarRegistro, travar,
 } from '../nucleo.mjs';
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
@@ -33,7 +33,42 @@ if (process.platform === 'darwin') {
 
 // ---------- saldo ----------
 let conta = { creditos: null, erro: 'consultando...' };
-const atualizarConta = async () => { conta = await saldo(); };
+let consulta = 0;
+const atualizarConta = async () => {
+  const minha = ++consulta;
+  const nova = await saldo();
+  if (minha === consulta) conta = nova; // uma consulta antiga não pode trazer de volta a conta anterior
+};
+
+// ---------- conectar e desconectar ----------
+let trocando = '';       // '', 'saindo', 'entrando' ou 'preparando'
+let erroConta = '';
+let workspaces = [];     // só preenchido quando falta escolher entre vários
+let login = null;        // processo do login em andamento
+let loginCancelado = false;
+
+async function conectarConta() {
+  try {
+    const pedido = entrar();
+    login = pedido.filho;
+    const r = await pedido;
+    login = null;
+    if (loginCancelado) return;
+    if (!r.ok) throw new Error(`O login não foi concluído (${r.erro.split('\n').find((l) => /error/i.test(l)) || r.erro.split('\n')[0]}).`);
+    trocando = 'preparando';
+    const lista = await listarWorkspaces();
+    if (!lista.some((w) => w.escolhido)) {
+      if (lista.length === 1) await escolherWorkspace(lista[0].id);
+      else workspaces = lista;
+    }
+  } catch (e) {
+    erroConta = e.message;
+  } finally {
+    login = null;
+    await atualizarConta();
+    trocando = '';
+  }
+}
 
 // ---------- fila ----------
 const fila = []; // { modelo, video, refazer, ativo, mensagem, naoAntes }
@@ -142,6 +177,9 @@ const acoes = {
         feitos.get(video).push({ modelo: m.nome, arquivo: basename(r.arquivo) });
       }
     }
+    // Envios que ainda não foram baixados só podem ser buscados com a conta que os enviou.
+    let aBuscar = 0;
+    for (const m of modelos) aBuscar += Object.values(lerRegistro(m.nome)).filter((r) => r.status === 'enviado').length;
     const videos = [];
     for (const video of listarVideos()) {
       const item = escolhida ? naFila(escolhida, video) : null;
@@ -157,7 +195,7 @@ const acoes = {
       });
     }
     return {
-      modelos, modelo: escolhida, videos, aviso, conta,
+      modelos, modelo: escolhida, videos, aviso, conta: { ...conta, trocando, erroConta, workspaces, aBuscar },
       config: lerConfig(),
       promptPadrao: ler(join(RAIZ, 'prompt-padrao.txt')),
       fila: { total: fila.length, ativos: fila.filter((i) => i.ativo).length },
@@ -306,6 +344,47 @@ const acoes = {
     andar();
     return {};
   },
+  async 'desconectar-conta'() {
+    if (trocando) throw new Error('Já há uma troca de conta em andamento.');
+    if (fila.length) throw new Error('Há vídeos na fila. Espere terminar ou pare a fila antes de desconectar.');
+    if (!travar()) throw new Error('Outro gerador está rodando nesta pasta. Espere terminar.');
+    trocando = 'saindo';
+    erroConta = '';
+    workspaces = [];
+    try {
+      await desconectar();
+    } finally {
+      await atualizarConta();
+      trocando = '';
+    }
+    return {};
+  },
+  // Volta na hora; a tela acompanha o login pelo estado.
+  async 'conectar-conta'() {
+    if (trocando) throw new Error('Já há uma troca de conta em andamento.');
+    if (fila.length) throw new Error('Há vídeos na fila. Espere terminar ou pare a fila antes de conectar outra conta.');
+    trocando = 'entrando';
+    erroConta = '';
+    workspaces = [];
+    loginCancelado = false;
+    conectarConta();
+    return {};
+  },
+  async 'cancelar-login'() {
+    if (login) { loginCancelado = true; login.kill(); }
+    return {};
+  },
+  async 'escolher-workspace'({ id }) {
+    if (trocando) throw new Error('Já há uma troca de conta em andamento.');
+    if (!workspaces.some((w) => w.id === id)) throw new Error('Workspace não encontrado.');
+    trocando = 'preparando';
+    try {
+      await escolherWorkspace(id);
+      workspaces = [];
+      await atualizarConta();
+    } finally { trocando = ''; }
+    return {};
+  },
   async estimar({ videos }) {
     let total = 0, semPreco = 0;
     for (const video of videos || []) {
@@ -326,7 +405,7 @@ const acoes = {
     const problemas = [];
     const avisos = [];
     if (!ferr.cli) problemas.push('O CLI da Higgsfield não está instalado neste computador.');
-    else if (conta.creditos === null) problemas.push(`Não consegui consultar a conta da Higgsfield (${conta.erro}). Entre de novo com "higgsfield auth login".`);
+    else if (conta.creditos === null) problemas.push(`Não consegui consultar a conta da Higgsfield (${conta.erro}). Confira a conta em Configurações.`);
     if (!ferr.ffmpeg || !ferr.ffprobe) problemas.push('O ffmpeg não foi encontrado. Ele é necessário para medir e cortar os vídeos.');
     if (!m.foto) problemas.push('Esta modelo está sem foto.');
     if (m.foto && !m.descricao) avisos.push('Esta modelo está sem descrição: só a foto será usada para definir a aparência.');
@@ -403,6 +482,9 @@ const acoes = {
   },
   async gerar({ modelo, videos, refazer }) {
     modeloValido(modelo);
+    if (trocando) throw new Error('Termine a troca de conta em Configurações antes de gerar.');
+    if (conta.desconectada) throw new Error('Nenhuma conta da Higgsfield conectada. Conecte uma em Configurações.');
+    if (workspaces.length) throw new Error('Escolha o workspace da conta em Configurações antes de gerar.');
     if (!fotoDe(modelo)) throw new Error('Essa modelo está sem foto.');
     if (!travar()) throw new Error('Outro gerador está rodando nesta pasta. Espere terminar.');
     const registro = lerRegistro(modelo);
@@ -511,6 +593,7 @@ if (!app.requestSingleInstanceLock()) {
   app.setName('Estúdio de Lotes');
   app.on('second-instance', () => { if (janela) { if (janela.isMinimized()) janela.restore(); janela.focus(); } });
   app.on('window-all-closed', () => app.quit());
+  app.on('will-quit', () => login?.kill());
   app.whenReady().then(() => {
     // No Mac o menu é o que liga copiar/colar e Cmd+Q; no Windows a janela fica sem menu.
     Menu.setApplicationMenu(process.platform === 'darwin'
